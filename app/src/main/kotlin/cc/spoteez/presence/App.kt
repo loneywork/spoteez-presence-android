@@ -41,6 +41,7 @@ class App : Application() {
             { store.settings.value.token }, { rules }, store.queue, store.delivered,
             UrlHttp(BuildConfig.API_URL), scope, Dispatchers.IO,
             clock = SystemClock::elapsedRealtime, wallSec = { System.currentTimeMillis() / 1000 },
+            onLastfm = { state -> store.settings.update { it.copy(lastfm = state) } },
         )
         pairing = Pairing(
             pairHttp, scope, Dispatchers.IO, { System.currentTimeMillis() / 1000 }, store.pairing,
@@ -86,8 +87,14 @@ class App : Application() {
     /** Unsent history belongs to a person, so it survives a new token but not a new account. */
     fun connect(token: String, userId: Long?, name: String?) {
         val before = store.settings.value
-        if (before.userId != null && before.userId != userId) store.queue.update { emptyList() }
-        store.settings.update { it.copy(token = token, userId = userId, userName = name, lastfm = null) }
+        val same = before.userId == null || before.userId == userId
+        if (!same) store.queue.update { emptyList() }
+        store.settings.update {
+            it.copy(
+                token = token, userId = userId, userName = name, lastfm = null,
+                askLastfm = same && token.startsWith(DEVICE_TOKEN) && (it.askLastfm || it.lastfm?.enabled == true),
+            )
+        }
         sender.reconnect(before.token)
         before.token?.let(::unlink)
         scope.launch { refresh() }
@@ -109,7 +116,7 @@ class App : Application() {
         val reply = withContext(Dispatchers.IO) { UrlHttp(BuildConfig.API_URL).send("POST", "/lastfm", token, json.encodeToString(LastfmBody(on))) }
         val state = runCatching { json.decodeFromString<LastfmReply>(reply.body).lastfm }.getOrNull()
         if (reply.ok && state != null) {
-            store.settings.update { it.copy(lastfm = state) }
+            store.settings.update { it.copy(lastfm = state, askLastfm = false) }
             return null
         }
         return when (reply.code) {
@@ -118,6 +125,8 @@ class App : Application() {
             else -> R.string.error_server
         }
     }
+
+    fun declineLastfm() = store.settings.update { it.copy(askLastfm = false) }
 
     fun setLastfmFor(pkg: String, on: Boolean) = store.settings.update {
         it.copy(noLastfm = if (on) it.noLastfm - pkg else it.noLastfm + pkg)
@@ -143,7 +152,7 @@ class App : Application() {
             sender.disconnect(token)
             unlink(token)
         }
-        store.settings.update { it.copy(token = null, userId = null, userName = null, lastfm = null) }
+        store.settings.update { it.copy(token = null, userId = null, userName = null, lastfm = null, askLastfm = false) }
         store.queue.update { emptyList() }
         KeepAlive.sync(this)
     }

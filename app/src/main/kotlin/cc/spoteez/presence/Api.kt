@@ -29,6 +29,7 @@ data class ListenBody(
     @SerialName("video_source") val videoSource: String? = null,
     val app: String? = null,
     val lastfm: Boolean = false,
+    @SerialName("only_lastfm") val onlyLastfm: Boolean = false,
 )
 
 @Serializable
@@ -58,6 +59,10 @@ data class Me(
 
 @Serializable
 data class ListensReply(@SerialName("subscription_required") val subscriptionRequired: Boolean = false)
+
+/** Every answer to a phone tells whether Last.fm is on: it may have been switched in the bot. */
+@Serializable
+data class PhoneReply(@SerialName("phone_lastfm") val lastfm: PhoneLastfm? = null)
 
 @Serializable
 private data class ErrorReply(val error: String? = null)

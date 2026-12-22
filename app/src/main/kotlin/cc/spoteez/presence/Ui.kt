@@ -390,6 +390,7 @@ fun HomeScreen(
     val live by app.live.collectAsStateWithLifecycle()
     val problems by app.sender.problem.collectAsStateWithLifecycle()
     val browsers by app.browsers.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     var leaving by rememberSaveable { mutableStateOf(false) }
     var all by rememberSaveable { mutableStateOf(false) }
     val rules = settings.rules(browsers)
@@ -409,7 +410,7 @@ fun HomeScreen(
                     Problem.OFFLINE -> Notice(stringResource(R.string.problem_offline))
                     Problem.SERVER -> Notice(stringResource(R.string.problem_server))
                     Problem.BAD_TOKEN -> Notice(stringResource(R.string.problem_token), Choice(R.string.replace_token, onReplaceToken))
-                    Problem.LASTFM -> Notice(stringResource(R.string.problem_lastfm), Choice(R.string.open_bot) { context.web(BOT) })
+                    Problem.LASTFM -> Notice(stringResource(R.string.problem_lastfm), Choice(R.string.lastfm_sign_in) { context.web("$BOT?start=lastfm") })
                     Problem.SUBSCRIBE -> Notice(stringResource(R.string.problem_subscribe), Choice(R.string.open_channel) { context.web(CHANNEL) })
                 }
             }
@@ -418,6 +419,15 @@ fun HomeScreen(
             val (new, known) = rows.partition { rules.mode(it.pkg) == null }
             items(new, key = { it.pkg }) { row ->
                 NewAppCard(row, Apps.choices(row.pkg, browsers)) { choose(row.pkg, it) }
+            }
+            if (settings.askLastfm && settings.lastfm?.connected == true) {
+                item {
+                    Notice(
+                        stringResource(R.string.lastfm_again),
+                        Choice(R.string.lastfm_app) { scope.launch { app.setLastfm(true) } },
+                        Choice(R.string.lastfm_no) { app.declineLastfm() },
+                    )
+                }
             }
             if (!canNotify && !settings.askedForNotices) {
                 item {
@@ -460,7 +470,7 @@ fun HomeScreen(
 
             item { Section(R.string.settings) }
             settings.lastfm?.let { lastfm ->
-                item { LastfmRow(lastfm, onSignIn = { context.web("$BOT?start=settings") }) }
+                item { LastfmRow(lastfm, onSignIn = { context.web("$BOT?start=lastfm") }) }
             }
             item {
                 SwitchRow(R.string.music_history, R.string.music_history_sub, settings.musicHistory) { on ->

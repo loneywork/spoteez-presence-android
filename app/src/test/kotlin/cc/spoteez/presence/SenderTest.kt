@@ -23,6 +23,7 @@ class SenderTest {
     private val song = Track("sp", "Кино", "Кукушка", durationMs = 200_000)
     private var rules = Rules(modes = mapOf("yt" to AppMode.VIDEO, "sp" to AppMode.MUSIC), musicHistory = true)
     private var token: String? = "stu_x"
+    private var learned: PhoneLastfm? = null
     private lateinit var delivered: Saved<List<Delivered>>
     private lateinit var queue: Saved<List<QueuedListen>>
     private val dir = File.createTempFile("spoteez", "").let { it.delete(); it.mkdirs(); it }
@@ -35,6 +36,7 @@ class SenderTest {
         return Sender(
             { this@SenderTest.token }, { rules }, queue, delivered, http, backgroundScope, StandardTestDispatcher(testScheduler),
             clock = { testScheduler.currentTime }, wallSec = { 10_000_000 + testScheduler.currentTime / 1000 },
+            onLastfm = { learned = it },
         ).also { it.start() }
     }
 
@@ -307,5 +309,59 @@ class SenderTest {
         runCurrent()
         assertTrue(calls.isEmpty())
         assertTrue(delivered.value.isEmpty())
+    }
+
+    @Test fun musicWaitsUntilTheLastfmSwitchIsKnown() = runTest {
+        rules = Rules(modes = mapOf("sp" to AppMode.MUSIC, "yt" to AppMode.VIDEO), holdMusic = true)
+        val s = sender()
+        s.post(listen(song))
+        s.post(listen(video, at = 9_999_000))
+        runCurrent()
+        assertEquals(listOf("/video/listens"), calls.map { it.path })
+        assertEquals(1, queue.value.size)
+        rules = rules.copy(holdMusic = false, lastfm = true)
+        s.retry()
+        runCurrent()
+        assertTrue(calls.last().body!!.contains("\"lastfm\":true,\"only_lastfm\":true"))
+        assertTrue(queue.value.isEmpty())
+    }
+
+    @Test fun decliningLastfmDropsWhatWaitedForIt() = runTest {
+        rules = Rules(modes = mapOf("sp" to AppMode.MUSIC), holdMusic = true)
+        val s = sender()
+        s.post(listen(song))
+        runCurrent()
+        rules = rules.copy(holdMusic = false)
+        s.retry()
+        runCurrent()
+        assertTrue(calls.isEmpty())
+        assertTrue(queue.value.isEmpty())
+    }
+
+    @Test fun theSwitchIsLearnedFromAnyAnswer() = runTest {
+        answer = { Reply(200, """{"ok":true,"lastfm":false,"phone_lastfm":{"connected":true,"enabled":true}}""") }
+        val s = sender()
+        s.post(Action.NowPlaying(video, 0))
+        runCurrent()
+        assertEquals(PhoneLastfm(connected = true, enabled = true), learned)
+    }
+
+    @Test fun reconnectingKeepsTheQueueUntilThePersonAnswers() {
+        val before = Settings(token = "spd_1", lastfm = PhoneLastfm(true, true), modes = mapOf("sp" to AppMode.MUSIC))
+        val waiting = QueuedListen(Sender.listen(listen(song)), "sp")
+        assertTrue(waiting.allowed(before.rules(emptySet())))
+        val reconnected = before.copy(token = "spd_2", lastfm = null, askLastfm = true)
+        assertTrue(waiting.allowed(reconnected.rules(emptySet())))
+        val known = reconnected.copy(lastfm = PhoneLastfm(true, false))
+        assertTrue(waiting.allowed(known.rules(emptySet())))
+        assertFalse(waiting.allowed(known.copy(askLastfm = false).rules(emptySet())))
+        assertFalse("a pasted token has no switch", known.copy(token = "stu_1", askLastfm = false, lastfm = null).rules(emptySet()).holdMusic)
+    }
+
+    @Test fun spotifyInABrowserIsSpotifyToo() {
+        val r = Rules(lastfm = true, noLastfm = Apps.scrobblesItself)
+        assertFalse(r.toLastfm("com.android.chrome", "open.spotify.com"))
+        assertTrue(r.toLastfm("com.android.chrome", "music.youtube.com"))
+        assertFalse(r.keepsMusic("com.android.chrome", "open.spotify.com"))
     }
 }

@@ -58,11 +58,17 @@ data class Rules(
     val browsers: Set<String> = Apps.browsers,
     val lastfm: Boolean = false,
     val noLastfm: Set<String> = emptySet(),
+    /** Whether Last.fm is on is not known yet: songs are kept on the phone until it is. */
+    val holdMusic: Boolean = false,
 ) {
-    fun toLastfm(pkg: String) = lastfm && pkg !in noLastfm
+    /** [source] is the site when [pkg] is a browser. */
+    fun toLastfm(pkg: String, source: String = pkg) = lastfm && allowsLastfm(pkg, source)
+
+    private fun allowsLastfm(pkg: String, source: String) = pkg !in noLastfm && source !in noLastfm
 
     /** Finished songs are sent for the bot's own history or to be passed on to Last.fm. */
-    fun keepsMusic(pkg: String) = musicHistory || toLastfm(pkg)
+    fun keepsMusic(pkg: String, source: String = pkg) =
+        musicHistory || toLastfm(pkg, source) || (holdMusic && allowsLastfm(pkg, source))
 
     /** null: not decided yet, so nothing is sent. */
     fun mode(pkg: String): AppMode? = (modes[pkg] ?: Apps.defaultMode(pkg))?.let { saved ->
@@ -230,7 +236,7 @@ class Tracker(counted: List<Counted> = emptyList()) {
     /** How much must be heard, or null if this track is not to be counted (any more). */
     private fun needed(c: Current, rules: Rules): Long? {
         val duration = c.track.durationMs
-        if (c.counted || (c.track.videoSource == null && !rules.keepsMusic(c.track.pkg))) return null
+        if (c.counted || (c.track.videoSource == null && !rules.keepsMusic(c.track.pkg, c.track.source))) return null
         if (duration != null && duration < MIN_TRACK_MS) return null
         return if (duration == null) MAX_NEED_MS else min(duration / 2, MAX_NEED_MS)
     }

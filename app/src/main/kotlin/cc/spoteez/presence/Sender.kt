@@ -24,6 +24,7 @@ class Sender(
     private val io: CoroutineDispatcher,
     private val clock: () -> Long,
     private val wallSec: () -> Long,
+    private val onLastfm: (PhoneLastfm) -> Unit = {},
 ) {
     private sealed interface Status {
         data class Playing(val action: Action.NowPlaying, val at: Long) : Status
@@ -113,6 +114,7 @@ class Sender(
         }
         note(reply)
         if (reply.temporary) return false
+        learn(reply)
         // Kept until the person pastes a new token.
         if (reply.code == 401) return true
         if (reply.ok) delivered.update { if (s is Status.Playing) listOf(shown(s.action.track)) else emptyList() }
@@ -151,7 +153,7 @@ class Sender(
     private suspend fun deliverQueue(token: String, video: Boolean): Boolean {
         while (true) {
             val rules = rules()
-            if (rules.paused || token != token()) return true
+            if (rules.paused || token != token() || (!video && rules.holdMusic)) return true
             val oldest = wallSec() - LISTEN_MAX_AGE_SEC
             queue.update { q -> q.filter { it.listen.playedAt > oldest && it.allowed(rules) } }
             val batch = queue.value.filter { it.video == video }.take(BATCH)
@@ -160,9 +162,10 @@ class Sender(
                 return true
             }
             val path = if (video) "/video/listens" else "/listens"
-            val reply = call("POST", path, token, json.encodeToString(ListensBody(batch.map { it.listen.copy(lastfm = !video && rules.toLastfm(it.pkg)) })))
+            val reply = call("POST", path, token, json.encodeToString(ListensBody(batch.map { forLastfm(it, rules) })))
             note(reply)
             if (reply.temporary) return false
+            learn(reply)
             // Keep the listens: they can be sent once the person fixes the token or Last.fm access.
             if (reply.code == 401 || reply.code == 409) return true
             if (reply.ok) {
@@ -173,6 +176,10 @@ class Sender(
             // A long queue must not hold back what is playing right now.
             if (!deliverStatus(token)) return false
         }
+    }
+
+    private fun learn(reply: Reply) {
+        if (reply.ok) runCatching { json.decodeFromString<PhoneReply>(reply.body).lastfm }.getOrNull()?.let(onLastfm)
     }
 
     private fun note(reply: Reply) {
@@ -207,8 +214,13 @@ class Sender(
             val position = a.positionMs?.takeIf { duration != null }?.let { ((it + late) / 1000).coerceIn(0, duration!!) }
             return NowPlayingBody(
                 t.artist, t.title, t.album, t.cover, t.videoSource, duration?.toInt(), position?.toInt(), t.source,
-                lastfm = t.videoSource == null && rules.toLastfm(t.pkg),
+                lastfm = t.videoSource == null && rules.toLastfm(t.pkg, t.source),
             )
+        }
+
+        fun forLastfm(q: QueuedListen, rules: Rules): ListenBody {
+            val on = !q.video && rules.toLastfm(q.pkg, q.listen.app ?: q.pkg)
+            return q.listen.copy(lastfm = on, onlyLastfm = on && !rules.musicHistory)
         }
 
         fun shown(t: Track) = Delivered(t.artist, t.title, t.videoSource)

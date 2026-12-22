@@ -22,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
             reply = {"code": "ABCDEFGH", "secret": "s", "url": "https://t.me/SpoTEEZbot?start=pc_ABCDEFGH", "interval": 2}
         elif self.path.endswith("/pair/poll"):
             polls.append(1)
-            code, reply = (202, {"status": "pending"}) if len(polls) < 5 else (200, {"status": "approved", "token": "spd_test"})
+            code, reply = (202, {"status": "pending"}) if len(polls) < 5 else (200, {"status": "approved", "token": "spd_test", "user": {"id": 1, "first_name": "Вася"}})
         elif self.headers.get("Authorization") not in ("Bearer stu_test", "Bearer spd_test"):
             code, reply = 401, {"error": "unauthorized"}
         elif self.command == "GET":
@@ -34,8 +34,9 @@ class Handler(BaseHTTPRequestHandler):
             now_playing = None
         elif self.path.endswith("/now-playing"):
             now_playing = {"artist": data["artist"], "track": data["track"]}
+            reply["phone_lastfm"] = lastfm
         else:
-            reply = {"accepted": len(data["listens"]), "subscription_required": False}
+            reply = {"accepted": len(data["listens"]), "subscription_required": False, "phone_lastfm": lastfm}
         out = json.dumps(reply).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")

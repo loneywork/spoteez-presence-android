@@ -18,8 +18,8 @@
     <string name="error_server">Сервер временно не отвечает. Попробуйте через минуту.</string>
     <string name="access_title">Разрешите доступ к уведомлениям</string>
     <string name="access_text">Так Android даёт увидеть, что играет в других приложениях. Система предупредит, что доступ открывает все уведомления. Переписку мы не используем и не отправляем.</string>
-    <string name="access_reads">Отправляем название, автора, альбом, обложку и время трека</string>
-    <string name="access_browser">В браузере ещё смотрим, какой сайт играет</string>
+    <string name="access_reads">Отправляем название, автора, альбом, обложку, время трека и в каком приложении он играет</string>
+    <string name="access_browser">В браузере вместо приложения отправляем сайт, только из известных</string>
     <string name="open_settings">Открыть настройки</string>
     <string name="open_app_info">Сведения о приложении</string>
     <string name="file_title">Приложение установлено из файла, поэтому сначала Android откажет. Это нормально</string>
@@ -87,8 +87,7 @@
     <string name="problem_server">Сервер не отвечает. Попробуем ещё раз сами.</string>
     <string name="problem_token">Телефон отвязан от бота. Подключите его к тому же аккаунту, и история не пропадёт.</string>
     <string name="replace_token">Подключить заново</string>
-    <string name="problem_lastfm">Last.fm больше не принимает музыку от бота. Подключите его заново в боте: /settings. Музыка пока ждёт на телефоне.</string>
-    <string name="open_bot">Открыть бота</string>
+    <string name="problem_lastfm">Last.fm больше не принимает музыку от бота. Войдите заново. Музыка пока ждёт на телефоне.</string>
     <string name="problem_subscribe">Статус отправляется, но история ждёт подписки на @spoteezy.</string>
     <string name="open_channel">Открыть канал</string>
     <string name="ask_title">Отправлять «%1$s» в SpoTEEZ?</string>
@@ -116,8 +115,11 @@
     <string name="pairing_reopen">Открыть Telegram ещё раз</string>
     <string name="lastfm">Отправлять музыку в Last.fm</string>
     <string name="lastfm_sub">Это делает бот. Видео туда не уходят. Приложения можно выбрать в списке выше</string>
-    <string name="lastfm_not_linked">Сначала подключите Last.fm в боте: /settings</string>
+    <string name="lastfm_not_linked">Сначала войдите в Last.fm через бота</string>
     <string name="lastfm_app">Отправлять в Last.fm</string>
     <string name="lastfm_pano">На телефоне есть Pano Scrobbler. Если он тоже пишет в Last.fm, треки повторятся: выключите там эти приложения.</string>
     <string name="account">Аккаунт: %1$s</string>
+    <string name="lastfm_sign_in">Войти в Last.fm</string>
+    <string name="lastfm_again">Снова отправлять музыку в Last.fm? До отвязки телефона это было включено. Неотправленные треки ждут ответа.</string>
+    <string name="lastfm_no">Не отправлять</string>
 </resources>

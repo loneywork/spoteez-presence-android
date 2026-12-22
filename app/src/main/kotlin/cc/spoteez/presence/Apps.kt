@@ -79,7 +79,7 @@ object Apps {
     private val silent = setOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.instagram.android")
 
     /** Spotify scrobbles to Last.fm on its own when linked there. */
-    val scrobblesItself = setOf("com.spotify.music")
+    val scrobblesItself = setOf("com.spotify.music", "open.spotify.com")
 
     val known: Set<String> = music + videoSources.keys + browsers
 

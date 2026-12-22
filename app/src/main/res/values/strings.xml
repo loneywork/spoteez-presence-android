@@ -18,8 +18,8 @@
     <string name="error_server">The server isn\'t answering. Try again in a minute.</string>
     <string name="access_title">Allow notification access</string>
     <string name="access_text">This is how Android lets an app see what others play. It will warn you that this covers all notifications. We never use or send your messages.</string>
-    <string name="access_reads">We send the title, artist, album, cover and track time</string>
-    <string name="access_browser">In a browser we also check which site is playing</string>
+    <string name="access_reads">We send the title, artist, album, cover, track time and the app it plays in</string>
+    <string name="access_browser">In a browser we send the site instead of the app, and only known ones</string>
     <string name="open_settings">Open settings</string>
     <string name="open_app_info">App info</string>
     <string name="file_title">The app was installed from a file, so Android will refuse at first. That\'s normal</string>
@@ -87,8 +87,7 @@
     <string name="problem_server">The server isn\'t answering. We\'ll keep trying.</string>
     <string name="problem_token">This phone was disconnected from the bot. Reconnect it to the same account to keep your history.</string>
     <string name="replace_token">Reconnect</string>
-    <string name="problem_lastfm">Last.fm no longer accepts music from the bot. Link it again in the bot: /settings. Your music is waiting on this phone.</string>
-    <string name="open_bot">Open the bot</string>
+    <string name="problem_lastfm">Last.fm no longer accepts music from the bot. Sign in again. Your music is waiting on this phone.</string>
     <string name="problem_subscribe">Your status is sent, but history is waiting for you to join @spoteezy.</string>
     <string name="open_channel">Open the channel</string>
     <string name="ask_title">Send “%1$s” to SpoTEEZ?</string>
@@ -116,8 +115,11 @@
     <string name="pairing_reopen">Open Telegram again</string>
     <string name="lastfm">Send music to Last.fm</string>
     <string name="lastfm_sub">The bot does it. Videos never go there. Choose apps in the list above</string>
-    <string name="lastfm_not_linked">Link Last.fm in the bot first: /settings</string>
+    <string name="lastfm_not_linked">Sign in to Last.fm in the bot first</string>
     <string name="lastfm_app">Send to Last.fm</string>
     <string name="lastfm_pano">Pano Scrobbler is on this phone. If it scrobbles too, tracks will repeat: turn these apps off there.</string>
     <string name="account">Account: %1$s</string>
+    <string name="lastfm_sign_in">Sign in to Last.fm</string>
+    <string name="lastfm_again">Send music to Last.fm again? It was on before the phone was disconnected. Unsent tracks are waiting for your answer.</string>
+    <string name="lastfm_no">Don\'t send</string>
 </resources>

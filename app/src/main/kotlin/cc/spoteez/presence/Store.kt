@@ -28,6 +28,8 @@ data class Settings(
     val musicHistory: Boolean = false,
     /** The bot passes this phone's music on to Last.fm; null until the server has told. */
     val lastfm: PhoneLastfm? = null,
+    /** It was on before the phone was unlinked; the person is asked before it goes on again. */
+    val askLastfm: Boolean = false,
     /** Apps whose music is not for Last.fm. */
     val noLastfm: Set<String> = Apps.scrobblesItself,
     val askedForNotices: Boolean = false,
@@ -36,6 +38,7 @@ data class Settings(
 ) {
     fun rules(browsers: Set<String>) = Rules(
         modes, asked, paused || token == null, musicHistory, browsers, lastfm?.enabled == true, noLastfm,
+        holdMusic = askLastfm || (lastfm == null && token?.startsWith(DEVICE_TOKEN) == true),
     )
 }
 
@@ -46,8 +49,8 @@ data class QueuedListen(val listen: ListenBody, val pkg: String) {
     /** The person may have changed their mind since the listen was queued. */
     fun allowed(rules: Rules) = when (rules.mode(pkg)) {
         AppMode.VIDEO -> video
-        AppMode.MUSIC -> !video && rules.keepsMusic(pkg)
-        AppMode.BROWSER -> video || rules.keepsMusic(pkg)
+        AppMode.MUSIC -> !video && rules.keepsMusic(pkg, listen.app ?: pkg)
+        AppMode.BROWSER -> video || rules.keepsMusic(pkg, listen.app ?: pkg)
         AppMode.OFF, null -> false
     }
 }
