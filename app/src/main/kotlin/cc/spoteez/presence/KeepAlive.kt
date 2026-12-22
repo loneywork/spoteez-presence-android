@@ -45,6 +45,8 @@ class KeepAlive : Service() {
                     var pause = 10_000L
                     while (!connected) {
                         delay(pause)
+                        // The access may have been taken away, and then there is nothing to keep alive.
+                        sync(this@KeepAlive)
                         Rebind.ifNeeded(this@KeepAlive)
                         pause = (pause * 2).coerceAtMost(15 * 60_000L)
                     }
@@ -87,7 +89,9 @@ class KeepAlive : Service() {
 
         fun wanted(context: Context): Boolean {
             val s = context.app.store.settings.value
-            return s.token != null && MediaListener.hasAccess(context) && (s.keepAlive ?: neededByDefault)
+            // The system connects the listener a moment before it writes the access down.
+            val access = context.app.live.value.connected || MediaListener.hasAccess(context)
+            return s.token != null && access && (s.keepAlive ?: neededByDefault)
         }
 
         fun sync(context: Context) {

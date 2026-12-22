@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Stands in for api.spoteez.cc: remembers the status and prints every request as a JSON line."""
+import json
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+now_playing = None
+
+
+class Handler(BaseHTTPRequestHandler):
+    def handle_any(self):
+        global now_playing
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        data = json.loads(body) if body else None
+        print(json.dumps({"t": round(time.time(), 1), "m": self.command, "p": self.path, "b": data}, ensure_ascii=False), flush=True)
+        code, reply = 200, {"ok": True}
+        if self.headers.get("Authorization") != "Bearer stu_test":
+            code, reply = 401, {"error": "unauthorized"}
+        elif self.command == "GET":
+            reply = {"user_id": 1, "subscribed": True, "now_playing": now_playing}
+        elif self.command == "DELETE":
+            now_playing = None
+        elif self.path.endswith("/now-playing"):
+            now_playing = {"artist": data["artist"], "track": data["track"]}
+        else:
+            reply = {"accepted": len(data["listens"]), "subscription_required": False}
+        out = json.dumps(reply).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    do_GET = do_POST = do_DELETE = handle_any
+
+    def log_message(self, *args):
+        pass
+
+
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8099), Handler).serve_forever()
