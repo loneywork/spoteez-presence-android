@@ -1,0 +1,7 @@
+<resources>
+    <color name="brand">#00D656</color>
+    <style name="Theme.Presence" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
+    <color name="window">#FBFBFA</color>
+</resources>

@@ -1,0 +1,117 @@
+package cc.spoteez.presence
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.net.Uri
+
+object Notices {
+    const val KEEP_ALIVE_ID = 1
+    private const val ASK_ID = 2
+    private const val STATUS = "status"
+    private const val NEW_APPS = "new_apps"
+
+    fun createChannels(context: Context) {
+        val m = context.getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(
+            NotificationChannel(STATUS, context.getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW)
+                .apply { setShowBadge(false) },
+        )
+        m.createNotificationChannel(
+            NotificationChannel(NEW_APPS, context.getString(R.string.channel_new_apps), NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { setSound(null, null) },
+        )
+    }
+
+    fun ask(context: Context, pkg: String) {
+        val label = context.appLabel(pkg)
+        val browser = pkg in Apps.browsers
+        val choices = if (browser) {
+            listOf(R.string.send to AppMode.BROWSER, R.string.mode_off to AppMode.OFF)
+        } else {
+            listOf(R.string.mode_music to AppMode.MUSIC, R.string.mode_video to AppMode.VIDEO, R.string.mode_off to AppMode.OFF)
+        }
+        val text = context.getString(if (browser) R.string.ask_browser_text else R.string.ask_text)
+        val n = Notification.Builder(context, NEW_APPS)
+            .setSmallIcon(R.drawable.ic_teez)
+            .setContentTitle(context.getString(R.string.ask_title, label))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+        for ((title, mode) in choices) {
+            n.addAction(Notification.Action.Builder(null as Icon?, context.getString(title), answer(context, pkg, mode)).build())
+        }
+        context.getSystemService(NotificationManager::class.java).notify(pkg, ASK_ID, n.build())
+    }
+
+    fun cancelAsk(context: Context, pkg: String) =
+        context.getSystemService(NotificationManager::class.java).cancel(pkg, ASK_ID)
+
+    fun keepAlive(context: Context, live: Live, paused: Boolean): Notification {
+        val now = live.now
+        val title = when {
+            paused -> context.getString(R.string.paused)
+            now != null -> now.title
+            else -> context.getString(R.string.waiting)
+        }
+        val toggle = PendingIntent.getBroadcast(
+            context, 0, Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.PAUSE).putExtra("paused", !paused),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(context, STATUS)
+            .setSmallIcon(R.drawable.ic_teez)
+            .setContentTitle(title)
+            .setContentText(if (paused || now == null) null else now.artist)
+            .setContentIntent(openApp(context))
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .addAction(
+                Notification.Action.Builder(
+                    null as Icon?, context.getString(if (paused) R.string.resume else R.string.pause), toggle,
+                ).build(),
+            )
+            .build()
+    }
+
+    private fun openApp(context: Context) = PendingIntent.getActivity(
+        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun answer(context: Context, pkg: String, mode: AppMode) = PendingIntent.getBroadcast(
+        context, 0,
+        Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.ANSWER)
+            .setData(Uri.fromParts("app", pkg, mode.name)),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+/** Buttons in our own notifications. */
+class ActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            PAUSE -> context.app.setPaused(intent.getBooleanExtra("paused", false))
+            ANSWER -> {
+                val data = intent.data ?: return
+                context.app.setMode(data.schemeSpecificPart, AppMode.valueOf(data.fragment ?: return))
+                Notices.cancelAsk(context, data.schemeSpecificPart)
+            }
+        }
+    }
+
+    companion object {
+        const val PAUSE = "cc.spoteez.presence.PAUSE"
+        const val ANSWER = "cc.spoteez.presence.ANSWER"
+    }
+}
+
+fun Context.appLabel(pkg: String): String = runCatching {
+    packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+}.getOrDefault(pkg)
