@@ -28,14 +28,18 @@ object Notices {
         )
     }
 
-    fun ask(context: Context, pkg: String) {
+    fun allowed(context: Context): Boolean {
+        val m = context.getSystemService(NotificationManager::class.java)
+        return m.areNotificationsEnabled() &&
+            m.getNotificationChannel(NEW_APPS)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Returns false if the person cannot see the question, so that it can be asked again later. */
+    fun ask(context: Context, pkg: String): Boolean {
+        if (!allowed(context)) return false
         val label = context.appLabel(pkg)
-        val browser = pkg in Apps.browsers
-        val choices = if (browser) {
-            listOf(R.string.send to AppMode.BROWSER, R.string.mode_off to AppMode.OFF)
-        } else {
-            listOf(R.string.mode_music to AppMode.MUSIC, R.string.mode_video to AppMode.VIDEO, R.string.mode_off to AppMode.OFF)
-        }
+        val choices = Apps.choices(pkg, context.app.browsers.value)
+        val browser = AppMode.BROWSER in choices
         val text = context.getString(if (browser) R.string.ask_browser_text else R.string.ask_text)
         val n = Notification.Builder(context, NEW_APPS)
             .setSmallIcon(R.drawable.ic_teez)
@@ -44,10 +48,11 @@ object Notices {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
-        for ((title, mode) in choices) {
-            n.addAction(Notification.Action.Builder(null as Icon?, context.getString(title), answer(context, pkg, mode)).build())
+        for (mode in choices) {
+            n.addAction(Notification.Action.Builder(null as Icon?, context.getString(answerName(mode)), answer(context, pkg, mode)).build())
         }
         context.getSystemService(NotificationManager::class.java).notify(pkg, ASK_ID, n.build())
+        return true
     }
 
     fun cancelAsk(context: Context, pkg: String) =

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">SpoTEEZ Presence</string>
     <string name="connect_title">Show what you listen to and watch</string>
-    <string name="connect_text">The app sees which player is on and tells @SpoTEEZbot. Regular YouTube goes there as video and never reaches Last.fm.</string>
+    <string name="connect_text">The app sees which player is on and tells @SpoTEEZbot. Regular YouTube goes there as video, is saved to your history in the bot and is never sent to Last.fm.</string>
     <string name="connect_step1">Open the bot and send /scrobble_token</string>
     <string name="connect_step2">Copy the token it replies with</string>
     <string name="connect_step3">Paste it here</string>
@@ -14,9 +14,9 @@
     <string name="error_network">Can\'t reach the server. Check your connection and try again.</string>
     <string name="access_title">Allow notification access</string>
     <string name="access_text">Android only shows other apps\' players to apps with this access.</string>
-    <string name="access_reads">Read: the app, title, author and playback position</string>
+    <string name="access_reads">Read: the app, title, author, album, cover, length and position</string>
     <string name="access_browser">In browsers: also the site name in the player notification</string>
-    <string name="access_never">Never read or sent: messages and other notifications</string>
+    <string name="access_never">Never used or sent: messages and other notifications</string>
     <string name="open_settings">Open settings</string>
     <string name="restricted_title">Is the switch greyed out?</string>
     <string name="restricted_text">Android protects this setting for apps installed from a file. Try to turn it on once, then open the app info, tap ⋮ in the corner and choose “Allow restricted settings”.</string>
@@ -32,7 +32,7 @@
     <string name="add_app">Add an app</string>
     <string name="search">Search</string>
     <string name="back">Back</string>
-    <string name="mode_new">New</string>
+    <string name="mode_ask">Will ask</string>
     <string name="mode_music">Music</string>
     <string name="mode_video">Video</string>
     <string name="mode_browser">By site</string>
@@ -55,7 +55,8 @@
     <string name="cancel">Cancel</string>
     <string name="problem_offline">No connection. Everything will be sent when it\'s back.</string>
     <string name="problem_server">The server isn\'t answering. We\'ll try again.</string>
-    <string name="problem_token">The token no longer works. Disconnect and paste a new one.</string>
+    <string name="problem_token">The token no longer works. Unsent history is kept until you paste a new one.</string>
+    <string name="replace_token">Replace the token</string>
     <string name="problem_lastfm">The bot has no access to Last.fm. Open /scrobble_mode in the bot.</string>
     <string name="problem_subscribe">Subscribe to @spoteezy so your history is saved.</string>
     <string name="ask_title">Send “%1$s” to SpoTEEZ?</string>

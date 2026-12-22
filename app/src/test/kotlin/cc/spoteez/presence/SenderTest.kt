@@ -21,16 +21,19 @@ class SenderTest {
     private var answer: (Call) -> Reply = { Reply(200, "{}") }
     private val video = Track("yt", "Канал", "Ролик", videoSource = "YOUTUBE", durationMs = 7_200_000)
     private val song = Track("sp", "Кино", "Кукушка", durationMs = 200_000)
-    private lateinit var settings: Saved<Settings>
+    private var rules = Rules(modes = mapOf("yt" to AppMode.VIDEO, "sp" to AppMode.MUSIC), musicHistory = true)
+    private var token: String? = "stu_x"
+    private lateinit var delivered: Saved<List<Delivered>>
     private lateinit var queue: Saved<List<QueuedListen>>
     private val dir = File.createTempFile("spoteez", "").let { it.delete(); it.mkdirs(); it }
 
     private fun TestScope.sender(token: String? = "stu_x"): Sender {
-        settings = Saved(File(dir, "s"), Settings.serializer(), Settings(token = token))
+        this@SenderTest.token = token
+        delivered = Saved(File(dir, "d"), ListSerializer(Delivered.serializer()), emptyList())
         queue = Saved(File(dir, "q"), ListSerializer(QueuedListen.serializer()), emptyList())
         val http = Http { method, path, _, body -> Call(method, path, body).also { calls += it }.let(answer) }
         return Sender(
-            settings, queue, http, backgroundScope, StandardTestDispatcher(testScheduler),
+            { this@SenderTest.token }, { rules }, queue, delivered, http, backgroundScope, StandardTestDispatcher(testScheduler),
             clock = { testScheduler.currentTime }, wallSec = { 10_000_000 + testScheduler.currentTime / 1000 },
         ).also { it.start() }
     }
@@ -126,6 +129,73 @@ class SenderTest {
         s.post(Action.Clear(video))
         runCurrent()
         assertEquals(listOf("GET", "DELETE"), calls.map { it.method })
+    }
+
+    @Test fun theQueueFollowsTheCurrentSettings() = runTest {
+        answer = { Reply(0) }
+        val s = sender()
+        s.post(listen(video))
+        s.post(listen(song))
+        runCurrent()
+        answer = { Reply(200, "{}") }
+        calls.clear()
+
+        rules = rules.copy(paused = true)
+        s.retry()
+        runCurrent()
+        assertTrue(calls.isEmpty())
+        assertEquals(2, queue.value.size)
+
+        rules = rules.copy(paused = false, modes = mapOf("yt" to AppMode.OFF, "sp" to AppMode.VIDEO))
+        s.retry()
+        runCurrent()
+        assertTrue(calls.isEmpty())
+        assertTrue(queue.value.isEmpty())
+    }
+
+    @Test fun unexpectedAnswersDoNotLoseTheQueue() = runTest {
+        for (code in listOf(-1, 302, 403, 404, 408, 429, 502)) {
+            answer = { Reply(code, "<html>") }
+            val s = sender()
+            s.post(listen(video))
+            runCurrent()
+            assertEquals("code $code", 1, queue.value.size)
+            answer = { Reply(200, "{}") }
+            advanceTimeBy(6_000)
+            assertTrue("code $code", queue.value.isEmpty())
+        }
+    }
+
+    @Test fun anOlderStatusIsTakenDownIfTheNewerNeverArrived() = runTest {
+        val s = sender()
+        s.post(Action.NowPlaying(video, 0))
+        runCurrent()
+        s.post(Action.Clear(song))
+        calls.clear()
+        answer = { Reply(200, """{"now_playing":{"artist":"Канал","track":"Ролик"}}""") }
+        runCurrent()
+        assertEquals(listOf("GET", "DELETE"), calls.map { it.method })
+        assertTrue(delivered.value.isEmpty())
+    }
+
+    @Test fun statusLeftByAKilledProcessIsTakenDown() = runTest {
+        val s = sender()
+        delivered.update { listOf(Delivered("Канал", "Ролик", "YOUTUBE")) }
+        answer = { Reply(200, """{"now_playing":{"artist":"Канал","track":"Ролик"}}""") }
+        s.clearLeftover()
+        runCurrent()
+        assertEquals(listOf("GET", "DELETE"), calls.map { it.method })
+    }
+
+    @Test fun aLongQueueDoesNotHoldTheStatus() = runTest {
+        val s = sender()
+        repeat(200) { s.post(listen(video.copy(title = "r$it"), at = 10_000_000L - it)) }
+        answer = {
+            if (calls.size == 1) s.post(Action.NowPlaying(song, 0))
+            Reply(200, "{}")
+        }
+        runCurrent()
+        assertEquals("/now-playing", calls[1].path)
     }
 
     @Test fun nothingIsSentWithoutAToken() = runTest {

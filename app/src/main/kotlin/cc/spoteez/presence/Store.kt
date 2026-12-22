@@ -16,7 +16,7 @@ import java.nio.file.StandardCopyOption
 @Serializable
 data class Settings(
     val token: String? = null,
-    val userName: String? = null,
+    val userId: Long? = null,
     val modes: Map<String, AppMode> = emptyMap(),
     /** Apps that have already been asked about, answered or not. */
     val asked: Set<String> = emptySet(),
@@ -24,14 +24,29 @@ data class Settings(
     val seen: Set<String> = emptySet(),
     val paused: Boolean = false,
     val musicHistory: Boolean = false,
+    val askedForNotices: Boolean = false,
     /** null: decide by the phone, see KeepAlive.neededByDefault. */
     val keepAlive: Boolean? = null,
 ) {
-    val rules get() = Rules(modes, asked, paused || token == null, musicHistory)
+    fun rules(browsers: Set<String>) = Rules(modes, asked, paused || token == null, musicHistory, browsers)
 }
 
 @Serializable
-data class QueuedListen(val listen: ListenBody, val video: Boolean)
+data class QueuedListen(val listen: ListenBody, val pkg: String) {
+    val video get() = listen.videoSource != null
+
+    /** The person may have changed their mind since the listen was queued. */
+    fun allowed(rules: Rules) = when (rules.mode(pkg)) {
+        AppMode.VIDEO -> video
+        AppMode.MUSIC -> !video && rules.musicHistory
+        AppMode.BROWSER -> video || rules.musicHistory
+        AppMode.OFF, null -> false
+    }
+}
+
+/** The status last accepted by the server, kept so that it can be taken down after the app was killed. */
+@Serializable
+data class Delivered(val artist: String, val title: String, val videoSource: String? = null)
 
 val json = Json {
     ignoreUnknownKeys = true
@@ -72,5 +87,8 @@ class Store(context: Context) {
         File(dir, "queue.json"),
         kotlinx.serialization.builtins.ListSerializer(QueuedListen.serializer()),
         emptyList(),
+    )
+    val delivered = Saved(
+        File(dir, "status.json"), kotlinx.serialization.builtins.ListSerializer(Delivered.serializer()), emptyList(),
     )
 }

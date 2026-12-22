@@ -269,6 +269,36 @@ class TrackerTest {
         assertNull(Tracker.resolve(tab("youtube.com", artist = null), rules))
     }
 
+    @Test fun youtubeIsNeverMusicWhateverWasSaved() {
+        rules = Rules(modes = mapOf(YT to AppMode.MUSIC))
+        assertEquals("YOUTUBE", Tracker.resolve(video(), rules)?.videoSource)
+    }
+
+    @Test fun aBrowserIsNeverSentAsOneKind() {
+        val opera = "com.opera.mini.native"
+        rules = Rules(modes = mapOf(opera to AppMode.MUSIC), browsers = Apps.browsers + opera)
+        assertNull(rules.mode(opera))
+        assertNull(Tracker.resolve(song(pkg = opera), rules))
+        assertEquals(listOf(AppMode.BROWSER, AppMode.OFF), Apps.choices(opera, rules.browsers))
+    }
+
+    @Test fun firefoxIsNotOffered() = assertEquals(AppMode.OFF, rules.mode("org.mozilla.firefox"))
+
+    @Test fun theSiteAddressIsNotAnAuthor() {
+        rules = Rules(modes = mapOf(CHROME to AppMode.BROWSER))
+        val tab = Session("tab", CHROME, "Название", "youtube.com", play = Play.PLAYING, domain = "youtube.com")
+        assertEquals("YOUTUBE", Tracker.resolve(tab, rules)?.artist)
+        assertNull(Tracker.resolve(tab.copy(artist = "soundcloud.com", domain = "soundcloud.com"), rules))
+    }
+
+    @Test fun coversComeOnlyFromPublicHosts() {
+        assertEquals("https://i.scdn.co/image/1", Apps.publicCover("https://i.scdn.co/image/1"))
+        assertNull(Apps.publicCover("https://music.home.example/rest/getCoverArt?u=me&p=secret"))
+        assertNull(Apps.publicCover("http://i.scdn.co/image/1"))
+        assertNull(Apps.publicCover("https://i.scdn.co.evil.com/1"))
+        assertNull(Apps.publicCover("https://i.scdn.co@evil.com/1"))
+    }
+
     @Test fun adsCastAndPodcastsAreSkipped() {
         assertNull(Tracker.resolve(song().copy(ad = true), rules))
         assertNull(Tracker.resolve(video().copy(remote = true), rules))

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -47,12 +46,17 @@ private fun Root() {
     var resumes by rememberSaveable { mutableIntStateOf(0) }
     var askedForAccess by rememberSaveable { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var replacing by rememberSaveable { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         access = MediaListener.hasAccess(context)
         notices = canNotify(context)
         resumes++
         onPauseOrDispose { }
+    }
+    LaunchedEffect(resumes, settings.token) {
+        app.findBrowsers()
+        settings.token?.let { app.sender.check(it) }
     }
     LaunchedEffect(resumes, access, settings.token, settings.keepAlive) {
         KeepAlive.sync(context)
@@ -61,12 +65,21 @@ private fun Root() {
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notices = granted
-        if (!granted) context.open(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+    }
+    val ready = settings.token != null && access
+    LaunchedEffect(ready) {
+        if (ready && !settings.askedForNotices) {
+            app.store.settings.update { it.copy(askedForNotices = true) }
+            if (!notices && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     when {
         settings.token == null -> ConnectScreen()
+        replacing -> {
+            BackHandler { replacing = false }
+            ConnectScreen(onDone = { replacing = false })
+        }
         !access -> AccessScreen(
             showHelp = askedForAccess,
             onOpen = {
@@ -81,14 +94,19 @@ private fun Root() {
         }
         else -> HomeScreen(
             canNotify = notices,
-            onAllowNotices = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
+            onAllowNotices = {
+                context.open(
+                    Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            },
+            onReplaceToken = { replacing = true },
             onAdd = { adding = true },
         )
     }
 }
 
-private fun canNotify(context: Context) =
-    Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+private fun canNotify(context: Context) = Notices.allowed(context)
 
 fun Context.open(intent: Intent): Boolean = try {
     startActivity(intent)

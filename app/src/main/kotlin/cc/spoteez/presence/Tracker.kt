@@ -46,8 +46,12 @@ data class Rules(
     val asked: Set<String> = emptySet(),
     val paused: Boolean = false,
     val musicHistory: Boolean = false,
+    val browsers: Set<String> = Apps.browsers,
 ) {
-    fun mode(pkg: String): AppMode? = modes[pkg] ?: Apps.defaultMode(pkg)
+    /** null: not decided yet, so nothing is sent. */
+    fun mode(pkg: String): AppMode? = (modes[pkg] ?: Apps.defaultMode(pkg))?.let { saved ->
+        saved.takeIf { it in Apps.choices(pkg, browsers) } ?: Apps.defaultMode(pkg)
+    }
 }
 
 /**
@@ -220,14 +224,17 @@ class Tracker {
         fun resolve(s: Session, rules: Rules): Track? {
             if (s.ad || s.remote) return null
             val title = clean(s.title) ?: return null
-            val artist = clean(s.artist?.removeSuffix(" - Topic"))
+            var artist = clean(s.artist?.removeSuffix(" - Topic"))
             val video = when (rules.mode(s.pkg)) {
                 AppMode.MUSIC -> null
                 AppMode.VIDEO -> Apps.videoSource(s.pkg)
                 AppMode.BROWSER -> {
-                    // No author means a private tab or a site that hides what it plays.
+                    // Private tabs come without an author.
                     if (artist == null) return null
-                    when (val site = Apps.site(s.domain)) {
+                    val site = Apps.site(s.domain)
+                    // Chrome puts the site's address there when the page names no author.
+                    if (artist.equals(s.domain?.trim(), ignoreCase = true)) artist = null
+                    when (site) {
                         Apps.Site.Music -> null
                         is Apps.Site.Video -> site.source
                         null -> return null
@@ -241,7 +248,7 @@ class Tracker {
                 artist = artist ?: video!!,
                 title = title,
                 album = clean(s.album),
-                cover = s.cover?.takeIf { it.length <= 1024 && (it.startsWith("https://") || it.startsWith("http://")) },
+                cover = Apps.publicCover(s.cover),
                 videoSource = video,
                 durationMs = s.durationMs?.takeIf { it > 0 },
             )

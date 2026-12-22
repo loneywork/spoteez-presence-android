@@ -7,7 +7,7 @@ enum class AppMode { MUSIC, VIDEO, BROWSER, OFF }
 
 /** Apps we know, and the video sources the server accepts. */
 object Apps {
-    private val youtube = setOf(
+    val youtube = setOf(
         "com.google.android.youtube",
         "app.revanced.android.youtube",
         "app.rvx.android.youtube",
@@ -17,6 +17,7 @@ object Apps {
         "com.vanced.android.youtube",
         "org.schabi.newpipe",
         "com.github.libretube",
+        "com.google.android.apps.youtube.kids",
     )
 
     private val music = setOf(
@@ -52,9 +53,11 @@ object Apps {
         "ru.ivi.client" to "VIDEO",
         "ru.more.play" to "VIDEO",
         "com.netflix.mediaclient" to "VIDEO",
-        "com.mxtech.videoplayer.ad" to "VIDEO",
-        "com.brouken.player" to "VIDEO",
-        "is.xyz.mpv" to "VIDEO",
+        "ru.start.androidmobile" to "VIDEO",
+        "ru.rt.video.app.mobile" to "VIDEO",
+        "gpm.tnt_premier" to "VIDEO",
+        "ru.mts.mtstv" to "VIDEO",
+        "com.vgtrk.smotrim" to "VIDEO",
     )
 
     val browsers = setOf(
@@ -66,7 +69,11 @@ object Apps {
         "com.sec.android.app.sbrowser",
         "com.opera.browser",
         "com.vivaldi.browser",
-        "org.mozilla.firefox",
+    )
+
+    /** Firefox does not tell which site is playing, so there is nothing safe to send. */
+    val unsupported = setOf(
+        "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.focus", "org.mozilla.klar",
     )
 
     private val silent = setOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.instagram.android")
@@ -77,8 +84,28 @@ object Apps {
     fun defaultMode(pkg: String): AppMode? = when (pkg) {
         in music -> AppMode.MUSIC
         in videoSources -> AppMode.VIDEO
-        in silent -> AppMode.OFF
+        in silent, in unsupported -> AppMode.OFF
         else -> null
+    }
+
+    /** YouTube is always video and a browser is always judged by the site, whatever was saved before. */
+    fun choices(pkg: String, browsers: Set<String>): List<AppMode> = when (pkg) {
+        in unsupported -> listOf(AppMode.OFF)
+        in youtube -> listOf(AppMode.VIDEO, AppMode.OFF)
+        in browsers -> listOf(AppMode.BROWSER, AppMode.OFF)
+        else -> listOf(AppMode.MUSIC, AppMode.VIDEO, AppMode.OFF)
+    }
+
+    private val coverHosts = listOf(
+        "dzcdn.net", "sndcdn.com", "scdn.co", "spotifycdn.com", "avatars.yandex.net", "mzstatic.com",
+        "googleusercontent.com", "ytimg.com", "resources.tidal.com", "userapi.com", "bcbits.com",
+    )
+
+    /** Covers only from public music CDNs: a home server's link may carry the person's login. */
+    fun publicCover(url: String?): String? {
+        if (url == null || url.length > 1024 || !url.startsWith("https://")) return null
+        val host = url.removePrefix("https://").takeWhile { it != '/' && it != '?' && it != '#' }.lowercase()
+        return url.takeIf { coverHosts.any { host == it || host.endsWith(".$it") } }
     }
 
     fun videoSource(pkg: String): String = videoSources[pkg] ?: "VIDEO"

@@ -1,13 +1,18 @@
 package cc.spoteez.presence
 
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** What the listener sees right now, for the screen and the ongoing notification. */
@@ -18,15 +23,22 @@ class App : Application() {
     lateinit var store: Store
     lateinit var sender: Sender
     val live = MutableStateFlow(Live())
+    val browsers = MutableStateFlow(Apps.browsers)
+
+    val rules get() = store.settings.value.rules(browsers.value)
+    val rulesFlow by lazy { combine(store.settings.flow, browsers) { s, b -> s.rules(b) }.distinctUntilChanged() }
 
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
         sender = Sender(
-            store.settings, store.queue, UrlHttp(BuildConfig.API_URL), scope, Dispatchers.IO,
+            { store.settings.value.token }, { rules }, store.queue, store.delivered,
+            UrlHttp(BuildConfig.API_URL), scope, Dispatchers.IO,
             clock = SystemClock::elapsedRealtime, wallSec = { System.currentTimeMillis() / 1000 },
         )
+        findBrowsers()
         sender.start()
+        scope.launch { rulesFlow.collect { sender.retry() } }
         Notices.createChannels(this)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -37,13 +49,27 @@ class App : Application() {
         )
     }
 
+    /** Any app that opens web links; new ones may have been installed since the last look. */
+    fun findBrowsers() {
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val found = packageManager.queryIntentActivities(web, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }
+        browsers.value = Apps.browsers + found
+    }
+
     fun setMode(pkg: String, mode: AppMode) = store.settings.update {
         it.copy(modes = it.modes + (pkg to mode), asked = it.asked + pkg, seen = it.seen + pkg)
     }
 
+    /** Unsent history belongs to a person, so it survives a new token but not a new account. */
+    fun connect(token: String, me: Me) {
+        val before = store.settings.value.userId
+        if (before != null && before != me.userId) store.queue.update { emptyList() }
+        store.settings.update { it.copy(token = token, userId = me.userId) }
+    }
+
     fun disconnect() {
         store.settings.value.token?.let(sender::disconnect)
-        store.settings.update { it.copy(token = null, userName = null) }
+        store.settings.update { it.copy(token = null, userId = null) }
         store.queue.update { emptyList() }
         KeepAlive.sync(this)
     }

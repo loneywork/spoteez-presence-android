@@ -35,8 +35,7 @@ data class ServerTrack(val artist: String? = null, val track: String? = null)
 
 @Serializable
 data class Me(
-    @SerialName("first_name") val firstName: String? = null,
-    val username: String? = null,
+    @SerialName("user_id") val userId: Long? = null,
     val subscribed: Boolean = true,
     @SerialName("now_playing") val nowPlaying: ServerTrack? = null,
 )
@@ -52,8 +51,11 @@ data class Reply(val code: Int, val body: String = "") {
     val ok get() = code in 200..299
     val error: String? get() = runCatching { json.decodeFromString<ErrorReply>(body).error }.getOrNull()
 
-    /** Worth sending again later, unchanged. */
-    val temporary get() = code == 0 || code == 429 || code >= 500
+    /** The server understood the request and will never accept it. */
+    val rejected get() = code == 400 && error?.startsWith("bad_") == true
+
+    /** Anything unexpected is worth sending again later, unchanged. */
+    val temporary get() = !ok && !rejected && code != 401 && code != 409
 }
 
 fun interface Http {

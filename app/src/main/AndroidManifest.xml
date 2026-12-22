@@ -13,6 +13,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <application
@@ -45,7 +50,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.notification.disabled_filter_types"
-                android:value="conversations|alerting|silent" />
+                android:value="conversations|alerting" />
         </service>
 
         <service

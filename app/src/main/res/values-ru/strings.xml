@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">SpoTEEZ Presence</string>
     <string name="connect_title">Покажите, что слушаете и смотрите</string>
-    <string name="connect_text">Приложение видит, какой плеер включён, и сообщает @SpoTEEZbot. Обычный YouTube приходит туда как видео и не попадает в Last.fm.</string>
+    <string name="connect_text">Приложение видит, какой плеер включён, и сообщает @SpoTEEZbot. Обычный YouTube приходит туда как видео, сохраняется в истории бота и не отправляется в Last.fm.</string>
     <string name="connect_step1">Откройте бота и отправьте /scrobble_token</string>
     <string name="connect_step2">Скопируйте токен из ответа</string>
     <string name="connect_step3">Вставьте его сюда</string>
@@ -14,9 +14,9 @@
     <string name="error_network">Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.</string>
     <string name="access_title">Разрешите доступ к уведомлениям</string>
     <string name="access_text">Только с этим доступом Android показывает приложению чужие плееры.</string>
-    <string name="access_reads">Читаем: приложение, название, автора и позицию</string>
+    <string name="access_reads">Читаем: приложение, название, автора, альбом, обложку, длину и позицию</string>
     <string name="access_browser">В браузерах: ещё имя сайта из уведомления плеера</string>
-    <string name="access_never">Не читаем и не отправляем: переписку и другие уведомления</string>
+    <string name="access_never">Не используем и не отправляем: переписку и другие уведомления</string>
     <string name="open_settings">Открыть настройки</string>
     <string name="restricted_title">Переключатель не нажимается?</string>
     <string name="restricted_text">Android защищает эту настройку у приложений, установленных из файла. Попробуйте включить её один раз, затем откройте сведения о приложении, нажмите ⋮ в углу и выберите «Разрешить ограниченные настройки».</string>
@@ -32,7 +32,7 @@
     <string name="add_app">Добавить приложение</string>
     <string name="search">Поиск</string>
     <string name="back">Назад</string>
-    <string name="mode_new">Новое</string>
+    <string name="mode_ask">Спросим</string>
     <string name="mode_music">Музыка</string>
     <string name="mode_video">Видео</string>
     <string name="mode_browser">По сайту</string>
@@ -55,7 +55,8 @@
     <string name="cancel">Отмена</string>
     <string name="problem_offline">Нет связи. Всё отправится, когда она вернётся.</string>
     <string name="problem_server">Сервер не отвечает. Попробуем ещё раз.</string>
-    <string name="problem_token">Токен больше не работает. Отключите приложение и вставьте новый.</string>
+    <string name="problem_token">Токен больше не работает. Неотправленная история сохранится, пока вы не вставите новый.</string>
+    <string name="replace_token">Заменить токен</string>
     <string name="problem_lastfm">У бота нет доступа к Last.fm. Откройте в боте /scrobble_mode.</string>
     <string name="problem_subscribe">Подпишитесь на @spoteezy, чтобы история сохранялась.</string>
     <string name="ask_title">Отправлять «%1$s» в SpoTEEZ?</string>

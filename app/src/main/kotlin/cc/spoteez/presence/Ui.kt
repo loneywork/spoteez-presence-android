@@ -10,6 +10,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -135,7 +136,7 @@ private fun Notice(text: String, action: String? = null, onAction: () -> Unit = 
 }
 
 @Composable
-fun ConnectScreen() {
+fun ConnectScreen(onDone: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.app
     val scope = rememberCoroutineScope()
@@ -144,14 +145,22 @@ fun ConnectScreen() {
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
 
     fun connect() {
-        val value = token.trim()
-        if (value.isEmpty() || busy) return
+        if (busy) return
+        // People paste the bot's whole message.
+        val value = Regex("stu_[A-Za-z0-9_-]+").find(token)?.value
+        if (value == null) {
+            error = R.string.error_token
+            return
+        }
         busy = true
         scope.launch {
             val (reply, me) = app.sender.check(value)
             busy = false
             when {
-                me != null -> app.store.settings.update { it.copy(token = value, userName = me.firstName ?: me.username) }
+                me != null -> {
+                    app.connect(value, me)
+                    onDone()
+                }
                 reply.code == 401 -> error = R.string.error_token
                 else -> error = R.string.error_network
             }
@@ -233,15 +242,22 @@ private fun appRows(packages: Set<String>?): List<AppRow>? {
 }
 
 @Composable
-fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onAdd: () -> Unit) {
+fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onReplaceToken: () -> Unit, onAdd: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
     val settings by app.store.settings.flow.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
     val problems by app.sender.problem.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf(false) }
+    val browsers by app.browsers.collectAsStateWithLifecycle()
+    val rules = settings.rules(browsers)
     val shown = remember(settings.seen, settings.modes) { Apps.known - Apps.browsers + settings.seen + settings.modes.keys }
-    val rows = appRows(shown).orEmpty().sortedByDescending { settings.rules.mode(it.pkg) == null }
+    val rows = appRows(shown).orEmpty()
+
+    fun choose(pkg: String, mode: AppMode) {
+        app.setMode(pkg, mode)
+        Notices.cancelAsk(context, pkg)
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().safeDrawingPadding(),
@@ -253,7 +269,7 @@ fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onAdd: () -> Unit
             when (p) {
                 Problem.OFFLINE -> Notice(stringResource(R.string.problem_offline))
                 Problem.SERVER -> Notice(stringResource(R.string.problem_server))
-                Problem.BAD_TOKEN -> Notice(stringResource(R.string.problem_token))
+                Problem.BAD_TOKEN -> Notice(stringResource(R.string.problem_token), stringResource(R.string.replace_token), onReplaceToken)
                 Problem.LASTFM -> Notice(stringResource(R.string.problem_lastfm), stringResource(R.string.open_bot)) {
                     context.open(Intent(Intent.ACTION_VIEW, Uri.parse(BOT)))
                 }
@@ -265,12 +281,13 @@ fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onAdd: () -> Unit
         item { NowCard(live, settings.paused) }
         item { SwitchRow(R.string.pause, R.string.pause_sub, settings.paused, app::setPaused) }
 
+        val (new, known) = rows.partition { rules.mode(it.pkg) == null }
+        items(new, key = { it.pkg }) { row ->
+            NewAppCard(row, Apps.choices(row.pkg, browsers)) { choose(row.pkg, it) }
+        }
         item { Section(R.string.apps, R.string.apps_sub) }
-        items(rows, key = { it.pkg }) { row ->
-            AppItem(row, settings.rules.mode(row.pkg)) {
-                app.setMode(row.pkg, it)
-                Notices.cancelAsk(context, row.pkg)
-            }
+        items(known, key = { it.pkg }) { row ->
+            AppItem(row, rules.mode(row.pkg), Apps.choices(row.pkg, browsers)) { choose(row.pkg, it) }
         }
         item {
             OutlinedButton(onAdd, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.add_app)) }
@@ -363,7 +380,7 @@ private fun SwitchRow(title: Int, sub: Int, on: Boolean, onChange: (Boolean) -> 
 }
 
 @Composable
-private fun AppItem(row: AppRow, mode: AppMode?, onMode: (AppMode) -> Unit) {
+private fun AppItem(row: AppRow, mode: AppMode?, choices: List<AppMode>, onMode: (AppMode) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -378,7 +395,6 @@ private fun AppItem(row: AppRow, mode: AppMode?, onMode: (AppMode) -> Unit) {
                 Text(stringResource(modeName(mode)), color = if (mode == null) MaterialTheme.colorScheme.secondary else Color.Unspecified)
             }
             DropdownMenu(open, { open = false }) {
-                val choices = if (row.pkg in Apps.browsers) listOf(AppMode.BROWSER, AppMode.OFF) else listOf(AppMode.MUSIC, AppMode.VIDEO, AppMode.OFF)
                 choices.forEach {
                     DropdownMenuItem({ Text(stringResource(modeName(it))) }, {
                         open = false
@@ -390,12 +406,29 @@ private fun AppItem(row: AppRow, mode: AppMode?, onMode: (AppMode) -> Unit) {
     }
 }
 
+/** The same question as in the notification, for those who missed it or turned notifications off. */
+@Composable
+private fun NewAppCard(row: AppRow, choices: List<AppMode>, onMode: (AppMode) -> Unit) = Column(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(16.dp),
+) {
+    val color = MaterialTheme.colorScheme.onSecondaryContainer
+    Text(stringResource(R.string.ask_title, row.label), color = color, fontWeight = FontWeight.SemiBold)
+    if (AppMode.BROWSER in choices) {
+        Text(stringResource(R.string.ask_browser_text), style = MaterialTheme.typography.bodyMedium, color = color)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        choices.forEach { TextButton({ onMode(it) }) { Text(stringResource(answerName(it)), color = color) } }
+    }
+}
+
+fun answerName(mode: AppMode) = if (mode == AppMode.BROWSER) R.string.send else modeName(mode)
+
 private fun modeName(mode: AppMode?) = when (mode) {
     AppMode.MUSIC -> R.string.mode_music
     AppMode.VIDEO -> R.string.mode_video
     AppMode.BROWSER -> R.string.mode_browser
     AppMode.OFF -> R.string.mode_off
-    null -> R.string.mode_new
+    null -> R.string.mode_ask
 }
 
 @Composable
@@ -403,8 +436,9 @@ fun AddAppScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
     val settings by app.store.settings.flow.collectAsStateWithLifecycle()
+    val browsers by app.browsers.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    val rows = appRows(null).orEmpty().filter { it.pkg != context.packageName && it.label.contains(query.trim(), ignoreCase = true) }
+    val rows = appRows(null).orEmpty().filter { it.pkg != context.packageName && it.pkg !in Apps.unsupported && it.label.contains(query.trim(), ignoreCase = true) }
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onBack, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.back)) } }
         item { Title(stringResource(R.string.add_app)) }
@@ -412,7 +446,7 @@ fun AddAppScreen(onBack: () -> Unit) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.search)) }, singleLine = true)
         }
         items(rows, key = { it.pkg }) { row ->
-            AppItem(row, settings.modes[row.pkg] ?: Apps.defaultMode(row.pkg) ?: AppMode.OFF) { app.setMode(row.pkg, it) }
+            AppItem(row, settings.rules(browsers).mode(row.pkg), Apps.choices(row.pkg, browsers)) { app.setMode(row.pkg, it) }
         }
     }
 }

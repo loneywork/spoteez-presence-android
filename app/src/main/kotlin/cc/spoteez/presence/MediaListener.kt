@@ -15,8 +15,6 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -42,12 +40,17 @@ class MediaListener : NotificationListenerService() {
         manager.removeOnActiveSessionsChangedListener(onSessions)
         manager.addOnActiveSessionsChangedListener(onSessions, component, handler)
         app.live.value = Live(connected = true)
-        runCatching { activeNotifications }.getOrNull()?.forEach(::readDomain)
         watch(manager.getActiveSessions(component))
         rulesJob?.cancel()
         rulesJob = app.scope.launch {
-            app.store.settings.flow.map { it.rules }.distinctUntilChanged().collect { soon() }
+            app.rulesFlow.collect {
+                // A browser may have just been allowed, and old site names may be out of date.
+                domains.clear()
+                runCatching { activeNotifications }.getOrNull()?.forEach(::readDomain)
+                soon()
+            }
         }
+        handler.postDelayed({ if (app.live.value.now == null) app.sender.clearLeftover() }, LEFTOVER_MS)
         KeepAlive.sync(this)
     }
 
@@ -77,7 +80,7 @@ class MediaListener : NotificationListenerService() {
     }
 
     private fun readDomain(sbn: StatusBarNotification): Boolean {
-        if (app.store.settings.value.rules.mode(sbn.packageName) != AppMode.BROWSER) return false
+        if (app.rules.mode(sbn.packageName) != AppMode.BROWSER) return false
         val extras = sbn.notification.extras
         val token = if (Build.VERSION.SDK_INT >= 33) {
             extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
@@ -125,12 +128,15 @@ class MediaListener : NotificationListenerService() {
 
     private fun run(sessions: List<Session>, now: Long): Long? {
         val settings = app.store.settings
-        val result = tracker.update(sessions, settings.value.rules, now, System.currentTimeMillis() / 1000)
+        val result = tracker.update(sessions, app.rules, now, System.currentTimeMillis() / 1000)
         for (action in result.actions) {
             when (action) {
                 is Action.Ask -> {
-                    settings.update { it.copy(asked = it.asked + action.pkg, seen = it.seen + action.pkg) }
-                    Notices.ask(this, action.pkg)
+                    app.findBrowsers()
+                    val shown = Notices.ask(this, action.pkg)
+                    settings.update {
+                        it.copy(asked = if (shown) it.asked + action.pkg else it.asked, seen = it.seen + action.pkg)
+                    }
                 }
                 is Action.NowPlaying -> {
                     settings.update { it.copy(seen = it.seen + action.track.pkg) }
@@ -186,6 +192,8 @@ class MediaListener : NotificationListenerService() {
     }
 
     companion object {
+        private const val LEFTOVER_MS = 10_000L
+
         fun component(context: Context) = ComponentName(context, MediaListener::class.java)
 
         fun hasAccess(context: Context): Boolean =

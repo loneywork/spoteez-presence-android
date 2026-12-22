@@ -15,8 +15,10 @@ enum class Problem { OFFLINE, SERVER, BAD_TOKEN, LASTFM, SUBSCRIBE }
 
 /** Delivers the current status (only the latest one matters) and the queue of finished listens. */
 class Sender(
-    private val settings: Saved<Settings>,
+    private val token: () -> String?,
+    private val rules: () -> Rules,
     private val queue: Saved<List<QueuedListen>>,
+    private val delivered: Saved<List<Delivered>>,
     private val http: Http,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
@@ -25,12 +27,11 @@ class Sender(
 ) {
     private sealed interface Status {
         data class Playing(val action: Action.NowPlaying, val at: Long) : Status
-        data class Clear(val track: Track) : Status
+        data class Clear(val ours: List<Delivered>) : Status
     }
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var status: Status? = null
-    private var delivered: Track? = null
 
     private val problems = MutableStateFlow<Set<Problem>>(emptySet())
     val problem: StateFlow<Set<Problem>> = problems.asStateFlow()
@@ -48,14 +49,23 @@ class Sender(
     fun post(action: Action) {
         when (action) {
             is Action.NowPlaying -> status = Status.Playing(action, clock())
-            is Action.Clear -> status = Status.Clear(action.track)
-            is Action.Listen -> queue.update { (it + QueuedListen(listen(action), action.track.videoSource != null)).takeLast(QUEUE_MAX) }
+            // The previous status may still be on the server if this one never got through.
+            is Action.Clear -> status = Status.Clear(delivered.value + shown(action.track))
+            is Action.Listen -> queue.update { (it + QueuedListen(listen(action), action.track.pkg)).takeLast(QUEUE_MAX) }
             is Action.Ask -> return
         }
         wake.trySend(Unit)
     }
 
-    /** The network is back, or the token has changed. */
+    /** Takes down what an earlier run of the app left on the server, unless something is playing again. */
+    fun clearLeftover() {
+        if (status == null && delivered.value.isNotEmpty()) {
+            status = Status.Clear(delivered.value)
+            wake.trySend(Unit)
+        }
+    }
+
+    /** The network is back, or the settings have changed. */
     fun retry() {
         wake.trySend(Unit)
     }
@@ -71,7 +81,7 @@ class Sender(
     }
 
     private suspend fun deliver(): Boolean {
-        val token = settings.value.token ?: return true
+        val token = token() ?: return true
         val statusSent = deliverStatus(token)
         val listensSent = deliverQueue(token, video = true) and deliverQueue(token, video = false)
         return statusSent && listensSent
@@ -84,37 +94,42 @@ class Sender(
                 val path = if (s.action.track.videoSource != null) "/video/now-playing" else "/now-playing"
                 call("POST", path, token, json.encodeToString(nowPlaying(s.action, clock() - s.at)))
             }
-            is Status.Clear -> clear(token, s.track)
+            is Status.Clear -> clear(token, s.ours)
         }
         note(reply)
         if (reply.temporary) return false
-        delivered = (s as? Status.Playing)?.action?.track
+        if (reply.ok) delivered.update { if (s is Status.Playing) listOf(shown(s.action.track)) else emptyList() }
         if (status === s) status = null
         return true
     }
 
     /** The server keeps one status per person, so make sure it is ours and not the computer's. */
-    private suspend fun clear(token: String, track: Track): Reply {
+    private suspend fun clear(token: String, ours: List<Delivered>): Reply {
         val me = call("GET", "", token, null)
-        val shown = runCatching { json.decodeFromString<Me>(me.body).nowPlaying }.getOrNull()
-        return if (me.ok && shown != null && isOurs(shown, track)) call("DELETE", "/now-playing", token, null) else me
+        val now = runCatching { json.decodeFromString<Me>(me.body).nowPlaying }.getOrNull()
+        return if (me.ok && now != null && ours.any { isOurs(now, it) }) call("DELETE", "/now-playing", token, null) else me
     }
 
     /** Forgets everything; the status is taken down with the token that put it up. */
     fun disconnect(token: String) {
-        val track = delivered
-        delivered = null
+        val ours = delivered.value
+        delivered.update { emptyList() }
         status = null
         problems.value = emptySet()
-        if (track != null) scope.launch { clear(token, track) }
+        if (ours.isNotEmpty()) scope.launch { clear(token, ours) }
     }
 
     private suspend fun deliverQueue(token: String, video: Boolean): Boolean {
         while (true) {
+            val rules = rules()
+            if (rules.paused || token != token()) return true
             val oldest = wallSec() - LISTEN_MAX_AGE_SEC
-            queue.update { q -> q.filter { it.listen.playedAt > oldest } }
+            queue.update { q -> q.filter { it.listen.playedAt > oldest && it.allowed(rules) } }
             val batch = queue.value.filter { it.video == video }.take(BATCH)
-            if (batch.isEmpty()) return true
+            if (batch.isEmpty()) {
+                if (!video) mark(Problem.LASTFM, false)
+                return true
+            }
             val path = if (video) "/video/listens" else "/listens"
             val reply = call("POST", path, token, json.encodeToString(ListensBody(batch.map { it.listen })))
             note(reply)
@@ -124,9 +139,10 @@ class Sender(
             if (reply.ok) {
                 val needed = runCatching { json.decodeFromString<ListensReply>(reply.body).subscriptionRequired }.getOrDefault(false)
                 mark(Problem.SUBSCRIBE, needed)
-                if (!video) mark(Problem.LASTFM, false)
             }
             queue.update { it - batch.toSet() }
+            // A long queue must not hold back what is playing right now.
+            if (!deliverStatus(token)) return false
         }
     }
 
@@ -162,9 +178,11 @@ class Sender(
             return NowPlayingBody(t.artist, t.title, t.album, t.cover, t.videoSource, duration?.toInt(), position?.toInt())
         }
 
+        fun shown(t: Track) = Delivered(t.artist, t.title, t.videoSource)
+
         /** The server tidies up Twitch and KinoPub titles, so those are compared by author only. */
-        fun isOurs(shown: ServerTrack, ours: Track) = shown.artist == ours.artist &&
-            (shown.track == ours.title || ours.videoSource == "TWITCH" || ours.videoSource == "KINOPUB")
+        fun isOurs(now: ServerTrack, ours: Delivered) = now.artist == ours.artist &&
+            (now.track == ours.title || ours.videoSource == "TWITCH" || ours.videoSource == "KINOPUB")
 
         fun listen(a: Action.Listen) =
             ListenBody(a.track.artist, a.track.title, a.playedAtSec, a.track.album, a.track.cover, a.track.videoSource)
