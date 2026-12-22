@@ -49,6 +49,7 @@ private fun Root() {
     var askedForAccess by rememberSaveable { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var replacing by rememberSaveable { mutableStateOf(false) }
+    var tokenToReplace by rememberSaveable { mutableStateOf<String?>(null) }
 
     LifecycleResumeEffect(Unit) {
         access = MediaListener.hasAccess(context)
@@ -79,6 +80,7 @@ private fun Root() {
         replacing -> {
             BackHandler { replacing = false }
             ConnectScreen(replacing = true, onDone = { replacing = false })
+            LaunchedEffect(settings.token) { if (settings.token != tokenToReplace) replacing = false }
         }
         !access -> AccessScreen(
             fromFile = remember { context.installedFromFile() },
@@ -101,7 +103,10 @@ private fun Root() {
             },
             onNoticeSettings = openNoticeSettings,
             onListenerSettings = context::openListenerSettings,
-            onReplaceToken = { replacing = true },
+            onReplaceToken = {
+                tokenToReplace = settings.token
+                replacing = true
+            },
             onAdd = { adding = true },
         )
     }

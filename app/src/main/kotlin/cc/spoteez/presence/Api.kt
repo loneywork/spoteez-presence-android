@@ -59,18 +59,18 @@ data class Reply(val code: Int, val body: String = "") {
 }
 
 fun interface Http {
-    fun send(method: String, path: String, token: String, body: String?): Reply
+    fun send(method: String, path: String, token: String?, body: String?): Reply
 }
 
 class UrlHttp(private val base: String) : Http {
-    override fun send(method: String, path: String, token: String, body: String?): Reply = try {
+    override fun send(method: String, path: String, token: String?, body: String?): Reply = try {
         val c = URL(base + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 15_000
             c.readTimeout = 20_000
             c.instanceFollowRedirects = false
-            c.setRequestProperty("Authorization", "Bearer $token")
+            if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
             c.setRequestProperty("User-Agent", "SpoTEEZ-Presence-Android/${BuildConfig.VERSION_NAME}")
             if (body != null) {
                 c.doOutput = true

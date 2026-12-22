@@ -14,9 +14,11 @@ android {
         applicationId = "cc.spoteez.presence"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
-        buildConfigField("String", "API_URL", "\"https://api.spoteez.cc/api/v1/me\"")
+        versionCode = 4
+        versionName = "0.2.0"
+        val api = providers.gradleProperty("apiUrl").getOrElse("https://api.spoteez.cc/api/v1")
+        buildConfigField("String", "API_URL", "\"$api/me\"")
+        buildConfigField("String", "PAIR_URL", "\"$api/presence\"")
     }
 
     buildFeatures {
@@ -27,19 +29,17 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            buildConfigField("String", "API_URL", "\"${providers.gradleProperty("apiUrl").getOrElse("https://api.spoteez.cc/api/v1/me")}\"")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
-        // The release as it is, but signed with the debug key and by default against the mock server.
+        // The release as it is, but signed with the debug key.
         create("smoke") {
             initWith(getByName("release"))
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("debug")
-            buildConfigField("String", "API_URL", "\"${providers.gradleProperty("apiUrl").getOrElse("http://127.0.0.1:8099")}\"")
         }
     }
 

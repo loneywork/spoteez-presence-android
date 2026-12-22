@@ -6,6 +6,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 now_playing = None
+polls = []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -15,7 +16,13 @@ class Handler(BaseHTTPRequestHandler):
         data = json.loads(body) if body else None
         print(json.dumps({"t": round(time.time(), 1), "m": self.command, "p": self.path, "b": data}, ensure_ascii=False), flush=True)
         code, reply = 200, {"ok": True}
-        if self.headers.get("Authorization") != "Bearer stu_test":
+        if self.path.endswith("/presence/pair"):
+            polls.clear()
+            reply = {"code": "ABCDEFGH", "secret": "s", "url": "https://t.me/SpoTEEZbot?start=pc_ABCDEFGH", "interval": 2}
+        elif self.path.endswith("/pair/poll"):
+            polls.append(1)
+            code, reply = (202, {"status": "pending"}) if len(polls) < 5 else (200, {"status": "approved", "token": "spd_test"})
+        elif self.headers.get("Authorization") not in ("Bearer stu_test", "Bearer spd_test"):
             code, reply = 401, {"error": "unauthorized"}
         elif self.command == "GET":
             reply = {"user_id": 1, "subscribed": True, "now_playing": now_playing}

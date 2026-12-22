@@ -24,6 +24,7 @@ class App : Application() {
     lateinit var store: Store
     lateinit var sender: Sender
     lateinit var tracker: Tracker
+    lateinit var pairing: Pairing
     val live = MutableStateFlow(Live())
     val browsers = MutableStateFlow(Apps.browsers)
 
@@ -39,6 +40,11 @@ class App : Application() {
             UrlHttp(BuildConfig.API_URL), scope, Dispatchers.IO,
             clock = SystemClock::elapsedRealtime, wallSec = { System.currentTimeMillis() / 1000 },
         )
+        pairing = Pairing(UrlHttp(BuildConfig.PAIR_URL), scope, Dispatchers.IO, SystemClock::elapsedRealtime) { token ->
+            val me = sender.check(token).second
+            if (me != null) connect(token, me)
+            me != null
+        }
         findBrowsers()
         sender.start()
         scope.launch { rulesFlow.collect { sender.retry() } }
@@ -83,7 +89,11 @@ class App : Application() {
     }
 
     fun disconnect() {
-        store.settings.value.token?.let(sender::disconnect)
+        store.settings.value.token?.let { token ->
+            sender.disconnect(token)
+            // A token of our own is of no use to anyone else, so the bot should forget this phone too.
+            if (token.startsWith(DEVICE_TOKEN)) scope.launch(Dispatchers.IO) { UrlHttp(BuildConfig.PAIR_URL).send("DELETE", "/device", token, null) }
+        }
         store.settings.update { it.copy(token = null, userId = null) }
         store.queue.update { emptyList() }
         KeepAlive.sync(this)
@@ -91,5 +101,8 @@ class App : Application() {
 
     fun setPaused(paused: Boolean) = store.settings.update { it.copy(paused = paused) }
 }
+
+/** Tokens given out by pairing; the ones people paste start with stu_. */
+const val DEVICE_TOKEN = "spd_"
 
 val android.content.Context.app: App get() = applicationContext as App

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,8 +42,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,6 +63,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -87,9 +88,6 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -224,9 +222,7 @@ fun ConnectScreen(replacing: Boolean = false, onDone: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.app
     val scope = rememberCoroutineScope()
-    var token by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var beenToBot by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
 
     fun connect(text: String) {
@@ -254,52 +250,78 @@ fun ConnectScreen(replacing: Boolean = false, onDone: () -> Unit = {}) {
         }
     }
 
+    val pairing by app.pairing.state.collectAsStateWithLifecycle()
+    val waiting = pairing as? PairState.Waiting
+    LaunchedEffect(waiting?.url) { waiting?.let { context.web(it.url) } }
+    if (waiting != null) {
+        WaitingScreen(waiting)
+        return
+    }
+
     val title = stringResource(if (replacing) R.string.replace_title else R.string.connect_title)
     Page(title) {
         Brand()
         Title(title)
         if (!replacing) Muted(stringResource(R.string.connect_text))
         Lines(listOf(R.string.connect_step1, R.string.connect_step2, R.string.connect_step3).map { stringResource(it) }, numbered = true)
-        Muted(stringResource(R.string.connect_reuse))
-
-        val getToken = {
-            beenToBot = true
-            context.web("$BOT?start=token")
-            Unit
+        val starting = pairing == PairState.Starting
+        Button(
+            {
+                error = null
+                app.pairing.start(context.deviceName(), BuildConfig.VERSION_NAME)
+            },
+            wide, enabled = !starting && !busy,
+        ) { Text(stringResource(if (starting || busy) R.string.connecting else R.string.connect)) }
+        val problem = error ?: (pairing as? PairState.Failed)?.let {
+            when (it.why) {
+                PairState.Why.NETWORK -> R.string.error_network
+                PairState.Why.SERVER -> R.string.error_server
+                PairState.Why.NOT_READY -> R.string.error_not_ready
+                PairState.Why.TOO_OFTEN -> R.string.error_too_often
+                PairState.Why.REJECTED -> R.string.error_rejected
+                PairState.Why.EXPIRED -> R.string.error_expired
+            }
         }
-        val paste = { connect(context.clipboardText()) }
-        val getLabel = stringResource(R.string.get_token)
-        val pasteLabel = stringResource(if (busy) R.string.connecting else R.string.paste_and_connect)
-        // The dark button is always the next thing to do.
-        if (beenToBot) {
-            Button(paste, wide, enabled = !busy) { Text(pasteLabel) }
-        } else {
-            Button(getToken, wide) { Text(getLabel) }
-        }
-        if (!beenToBot) OutlinedButton(paste, wide, enabled = !busy, border = edge()) { Text(pasteLabel) }
-        error?.let {
+        problem?.let {
             Text(
                 stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
             )
         }
-        if (beenToBot) OutlinedButton(getToken, wide, border = edge()) { Text(getLabel) }
-        OutlinedTextField(
-            token,
-            {
-                val pasted = it.length > token.length + 10
-                token = it
-                error = null
-                if (pasted) connect(it)
-            },
-            Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.token_by_hand)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { connect(token) }),
-        )
+
+        var byToken by rememberSaveable { mutableStateOf(false) }
+        val showToken = byToken || (pairing as? PairState.Failed)?.why == PairState.Why.NOT_READY
+        if (showToken) {
+            Muted(stringResource(R.string.connect_reuse))
+            OutlinedButton({ context.web("$BOT?start=token") }, wide, border = edge()) { Text(stringResource(R.string.get_token)) }
+            OutlinedButton({ connect(context.clipboardText()) }, wide, enabled = !busy, border = edge()) {
+                Text(stringResource(R.string.paste_and_connect))
+            }
+        } else {
+            TextButton({ byToken = true }, wide) { Text(stringResource(R.string.by_token)) }
+        }
         if (replacing) TextButton(onDone, wide) { Text(stringResource(R.string.cancel)) }
+    }
+}
+
+private fun Context.deviceName(): String =
+    Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf(String::isNotBlank) ?: Build.MODEL
+
+@Composable
+private fun WaitingScreen(waiting: PairState.Waiting) {
+    val context = LocalContext.current
+    val title = stringResource(R.string.pairing_title)
+    BackHandler { context.app.pairing.cancel() }
+    Page(title) {
+        Brand()
+        Title(title)
+        Muted(stringResource(R.string.pairing_text))
+        Muted(
+            stringResource(if (waiting.offline) R.string.pairing_offline else R.string.pairing_waiting),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        OutlinedButton({ context.web(waiting.url) }, wide, border = edge()) { Text(stringResource(R.string.pairing_reopen)) }
+        TextButton({ context.app.pairing.cancel() }, wide) { Text(stringResource(R.string.cancel)) }
     }
 }
 
