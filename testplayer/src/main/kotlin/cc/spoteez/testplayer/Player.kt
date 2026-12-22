@@ -5,6 +5,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -20,6 +22,10 @@ class PlayerActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        intent.getStringExtra("clip")?.let {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("test", it))
+            return
+        }
         startForegroundService(Intent(this, PlayerService::class.java).putExtras(intent.extras ?: Bundle()))
         moveTaskToBack(true)
     }

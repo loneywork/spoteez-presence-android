@@ -467,4 +467,100 @@ class TrackerTest {
         val listen = take().filterIsInstance<Action.Listen>()
         assertEquals(1, listen.size)
     }
+
+    @Test fun liveMusicGrowingDurationNotResent() {
+        set(song()); run(3_000)
+        repeat(20) { i -> set(sessions[0].copy(durationMs = 300_000L + i * 1000)); run(1_000) }
+        assertEquals(1, take().count { it is Action.NowPlaying })
+    }
+
+    @Test fun hugePositionBackdates() {
+        rules = Rules(musicHistory = true)
+        now = 100_000_000L
+        val t0 = now / 1000
+        set(song(pos = 50_000_000).copy(durationMs = null)); run(250_000)
+        assertEquals(t0, take().filterIsInstance<Action.Listen>().single().playedAtSec)
+    }
+
+    @Test fun detoursKeepTheMainVideo() {
+        val v = video("Main", duration = 3_600_000)
+        set(v); run(15_000)
+        repeat(10) { i -> set(song("s$i")); run(5_000); set(v.copy(positionMs = 15_000L * (i + 1))); run(15_000) }
+        run(90_000)
+        assertEquals(1, take().count { it is Action.Listen })
+    }
+
+    @Test fun oldStatusClearedWhileOtherPlayerBuffersForever() {
+        set(video()); run(5_000)
+        set(video(play = Play.PAUSED), song(play = Play.BUFFERING)); run(60_000)
+        assertEquals(1, take().count { it is Action.Clear })
+    }
+
+    @Test fun bufferThenPauseThenOther() {
+        rules = Rules(musicHistory = true)
+        set(song()); run(5_000)
+        set(song(pos = 5_000, play = Play.BUFFERING)); run(2_000)
+        set(song(pos = 5_000, play = Play.PAUSED)); run(1_000)
+        set(song(pos = 5_000, play = Play.BUFFERING)); run(1_000)
+        set(song(pos = 5_000)); run(100_000)
+        assertEquals(1, take().count { it is Action.Listen })
+    }
+
+    @Test fun freezeOverTrackChangeWithSeek() {
+        rules = Rules(musicHistory = true)
+        set(song("A")); run(3_000)
+        now += 10_000
+        val b = song("B", pos = 0); now += 150_000
+        set(b.copy(positionMs = 100_000, changedAt = now - 1_000))
+        assertTrue(take().none { it is Action.Listen })
+    }
+
+    /** Like run, but no extra look at the end: the next event comes from the player. */
+    private fun quiet(ms: Long) {
+        val end = now + ms
+        while (true) {
+            val wake = step()
+            if (wake == null || now + wake >= end) break
+            now += wake; advance(wake)
+        }
+        advance(end - now); now = end
+    }
+
+    @Test fun rewatchAfterTheEndIsCounted() {
+        set(video(duration = 600_000)); quiet(600_000)
+        set(sessions[0].copy(play = Play.PAUSED)); run(60_000)
+        set(video(duration = 600_000)); run(300_000)
+        assertEquals(2, take().count { it is Action.Listen })
+    }
+
+    @Test fun skippedSongReturnedLaterHasOwnStart() {
+        rules = Rules(musicHistory = true)
+        set(song()); quiet(40_000)
+        set(song("B")); quiet(200_000)
+        val again = now / 1000
+        set(song()); run(110_000)
+        assertEquals(again, take().filterIsInstance<Action.Listen>().last().playedAtSec)
+    }
+
+    @Test fun shortSongAfterDetourCounted() {
+        rules = Rules(musicHistory = true)
+        val a = song().copy(durationMs = 40_000)
+        set(a); quiet(40_000); set(song("B")); quiet(200_000); set(a); quiet(40_000); set(song("C")); run(1_000)
+        assertEquals(3, take().count { it is Action.Listen })
+    }
+
+    @Test fun fiveDetoursControl() {
+        val v = video("Main", duration = 3_600_000)
+        set(v); run(15_000)
+        repeat(5) { i -> set(song("s$i")); run(5_000); set(v.copy(positionMs = 15_000L * (i + 1))); run(15_000) }
+        run(160_000)
+        assertEquals(1, take().count { it is Action.Listen })
+    }
+
+    @Test fun normalAlbumLoop() {
+        rules = Rules(musicHistory = true)
+        repeat(3) { set(song("A")); quiet(200_000); set(song("B")); quiet(200_000) }
+        set(); run(5_000)
+        assertEquals(6, take().count { it is Action.Listen })
+    }
 }

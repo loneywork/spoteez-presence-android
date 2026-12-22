@@ -1,5 +1,7 @@
 package cc.spoteez.presence
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -14,13 +16,22 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -97,16 +109,36 @@ private val dark = darkColorScheme(
 @Composable
 fun PresenceTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box {
+                content()
+                // Keeps scrolled text from running into the clock.
+                Spacer(
+                    Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)),
+                )
+            }
+        }
     }
 
 private const val BOT = "https://t.me/SpoTEEZbot"
 
 @Composable
 private fun Page(content: @Composable () -> Unit) = Column(
-    Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+    Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
 ) { content() }
+
+/** Lists scroll under the system bars instead of being cut off by them. */
+@Composable
+private fun pagePadding(): PaddingValues {
+    val bars = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal).asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(
+        start = bars.calculateStartPadding(direction) + 24.dp, end = bars.calculateEndPadding(direction) + 24.dp,
+        top = bars.calculateTopPadding() + 16.dp, bottom = bars.calculateBottomPadding() + 24.dp,
+    )
+}
 
 @Composable
 private fun Brand() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -124,16 +156,25 @@ private fun Muted(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun Notice(text: String, action: String? = null, onAction: () -> Unit = {}) = Column(
+private fun Notice(
+    text: String, action: String? = null, second: String? = null, onSecond: () -> Unit = {}, onAction: () -> Unit = {},
+) = Column(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(14.dp),
 ) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
     if (action != null) {
-        TextButton(onAction, contentPadding = PaddingValues(0.dp)) {
-            Text(action, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            listOfNotNull(action to onAction, second?.let { it to onSecond }).forEach { (label, click) ->
+                TextButton(click, contentPadding = PaddingValues(0.dp)) {
+                    Text(label, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
+
+private fun Context.clipboardText(): String =
+    getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
 
 @Composable
 fun ConnectScreen(onDone: () -> Unit = {}) {
@@ -144,10 +185,10 @@ fun ConnectScreen(onDone: () -> Unit = {}) {
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    fun connect() {
+    fun connect(text: String) {
         if (busy) return
         // People paste the bot's whole message.
-        val value = Regex("stu_[A-Za-z0-9_-]+").find(token)?.value
+        val value = Regex("stu_[A-Za-z0-9_-]+").find(text)?.value
         if (value == null) {
             error = R.string.error_token
             return
@@ -183,24 +224,26 @@ fun ConnectScreen(onDone: () -> Unit = {}) {
         OutlinedButton({ context.open(Intent(Intent.ACTION_VIEW, Uri.parse(BOT))) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.open_bot))
         }
+        Button({ connect(context.clipboardText()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
+            Text(stringResource(if (busy) R.string.connecting else R.string.paste_and_connect))
+        }
         OutlinedTextField(
             token,
             {
+                val pasted = it.length > token.length + 10
                 token = it
                 error = null
+                if (pasted) connect(it)
             },
             Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.token)) },
+            label = { Text(stringResource(R.string.token_by_hand)) },
             singleLine = true,
             isError = error != null,
             supportingText = { Text(stringResource(error ?: R.string.connect_reuse)) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { connect() }),
+            keyboardActions = KeyboardActions(onDone = { connect(token) }),
         )
-        Button(::connect, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = token.isNotBlank() && !busy) {
-            Text(stringResource(R.string.connect))
-        }
     }
 }
 
@@ -218,7 +261,7 @@ fun AccessScreen(showHelp: Boolean, onOpen: () -> Unit, onAppInfo: () -> Unit) =
     Button(onOpen, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.open_settings)) }
     if (showHelp) {
         Text(stringResource(R.string.restricted_title), fontWeight = FontWeight.SemiBold)
-        Notice(stringResource(R.string.restricted_text), stringResource(R.string.open_app_info), onAppInfo)
+        Notice(stringResource(R.string.restricted_text), stringResource(R.string.open_app_info), onAction = onAppInfo)
     }
 }
 
@@ -260,8 +303,8 @@ fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onReplaceToken: (
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().safeDrawingPadding(),
-        contentPadding = PaddingValues(24.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = pagePadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Brand() }
@@ -269,7 +312,7 @@ fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onReplaceToken: (
             when (p) {
                 Problem.OFFLINE -> Notice(stringResource(R.string.problem_offline))
                 Problem.SERVER -> Notice(stringResource(R.string.problem_server))
-                Problem.BAD_TOKEN -> Notice(stringResource(R.string.problem_token), stringResource(R.string.replace_token), onReplaceToken)
+                Problem.BAD_TOKEN -> Notice(stringResource(R.string.problem_token), stringResource(R.string.replace_token), onAction = onReplaceToken)
                 Problem.LASTFM -> Notice(stringResource(R.string.problem_lastfm), stringResource(R.string.open_bot)) {
                     context.open(Intent(Intent.ACTION_VIEW, Uri.parse(BOT)))
                 }
@@ -294,13 +337,21 @@ fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onReplaceToken: (
         }
 
         item { Section(R.string.settings) }
+        val vendor = Vendor.current
+        if (vendor != null && !settings.sleepHintDone) {
+            item {
+                Notice(stringResource(vendor.hint), stringResource(R.string.open_settings), stringResource(R.string.done), {
+                    app.store.settings.update { it.copy(sleepHintDone = true) }
+                }) { vendor.openSettings(context) }
+            }
+        }
         item {
             SwitchRow(R.string.music_history, R.string.music_history_sub, settings.musicHistory) { on ->
                 app.store.settings.update { it.copy(musicHistory = on) }
             }
         }
         item {
-            SwitchRow(R.string.keep_alive, R.string.keep_alive_sub, settings.keepAlive ?: KeepAlive.neededByDefault) { on ->
+            SwitchRow(R.string.keep_alive, R.string.keep_alive_sub, settings.keepAlive) { on ->
                 app.store.settings.update { it.copy(keepAlive = on) }
             }
         }
@@ -356,7 +407,7 @@ private fun NowCard(live: Live, paused: Boolean) {
             !live.connected -> Muted(stringResource(R.string.not_connected))
             now == null -> Muted(stringResource(R.string.nothing_sub))
             else -> {
-                Muted(now.artist)
+                if (now.artist != now.videoSource) Muted(now.artist)
                 Text(
                     stringResource(if (now.videoSource != null) R.string.video_in else R.string.music_in, remember(now.pkg) { context.appLabel(now.pkg) }),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary,
@@ -439,7 +490,7 @@ fun AddAppScreen(onBack: () -> Unit) {
     val browsers by app.browsers.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val rows = appRows(null).orEmpty().filter { it.pkg != context.packageName && it.pkg !in Apps.unsupported && it.label.contains(query.trim(), ignoreCase = true) }
-    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = pagePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onBack, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.back)) } }
         item { Title(stringResource(R.string.add_app)) }
         item {

@@ -5,11 +5,9 @@
     <string name="connect_text">Приложение видит, какой плеер включён, и сообщает @SpoTEEZbot. Обычный YouTube приходит туда как видео, сохраняется в истории бота и не отправляется в Last.fm.</string>
     <string name="connect_step1">Откройте бота и отправьте /scrobble_token</string>
     <string name="connect_step2">Скопируйте токен из ответа</string>
-    <string name="connect_step3">Вставьте его сюда</string>
+    <string name="connect_step3">Нажмите кнопку ниже</string>
     <string name="connect_reuse">Уже стоит расширение для браузера? Вставьте тот же токен: новый его отключит.</string>
     <string name="open_bot">Открыть бота</string>
-    <string name="token">Токен</string>
-    <string name="connect">Подключить</string>
     <string name="error_token">Токен не подошёл. Скопируйте его ещё раз или получите новый.</string>
     <string name="error_network">Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.</string>
     <string name="access_title">Разрешите доступ к уведомлениям</string>
@@ -64,4 +62,12 @@
     <string name="ask_browser_text">Отправляются только известные сайты с музыкой и видео.</string>
     <string name="channel_status">Работа в фоне</string>
     <string name="channel_new_apps">Новые приложения</string>
+    <string name="paste_and_connect">Вставить токен и подключить</string>
+    <string name="connecting">Подключаем…</string>
+    <string name="token_by_hand">Или вставьте токен сюда</string>
+    <string name="done">Готово</string>
+    <string name="tile">Отправка в SpoTEEZ</string>
+    <string name="sleep_samsung">Samsung может усыпить приложение, если его несколько дней не открывать. Добавьте SpoTEEZ в «Никогда не переходящие в спящий режим».</string>
+    <string name="sleep_autostart">Этот телефон останавливает приложения в фоне. Разрешите SpoTEEZ автозапуск и снимите для него ограничения батареи.</string>
+    <string name="sleep_other">Этот телефон может останавливать приложения в фоне. В сведениях о приложении откройте раздел батареи и разрешите работу без ограничений.</string>
 </resources>

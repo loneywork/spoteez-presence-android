@@ -25,8 +25,8 @@ data class Settings(
     val paused: Boolean = false,
     val musicHistory: Boolean = false,
     val askedForNotices: Boolean = false,
-    /** null: decide by the phone, see KeepAlive.neededByDefault. */
-    val keepAlive: Boolean? = null,
+    val sleepHintDone: Boolean = false,
+    val keepAlive: Boolean = true,
 ) {
     fun rules(browsers: Set<String>) = Rules(modes, asked, paused || token == null, musicHistory, browsers)
 }

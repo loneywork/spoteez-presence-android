@@ -63,6 +63,20 @@
                 android:value="Keeps the media session listener running so the user's chosen now-playing status stays up to date." />
         </service>
 
+        <service
+            android:name=".PauseTile"
+            android:exported="true"
+            android:icon="@drawable/ic_teez"
+            android:label="@string/tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <receiver android:name=".ActionReceiver" android:exported="false" />
         <receiver android:name=".RestartReceiver" android:exported="false">
             <intent-filter>

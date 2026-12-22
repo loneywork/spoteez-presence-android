@@ -70,9 +70,11 @@ class App : Application() {
 
     /** Unsent history belongs to a person, so it survives a new token but not a new account. */
     fun connect(token: String, me: Me) {
-        val before = store.settings.value.userId
-        if (before != null && before != me.userId) store.queue.update { emptyList() }
+        val before = store.settings.value
+        val same = before.userId == null || before.userId == me.userId
+        if (!same) store.queue.update { emptyList() }
         store.settings.update { it.copy(token = token, userId = me.userId) }
+        sender.reconnect(before.token, same)
     }
 
     fun disconnect() {

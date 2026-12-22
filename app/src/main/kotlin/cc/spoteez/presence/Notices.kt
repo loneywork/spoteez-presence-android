@@ -72,7 +72,7 @@ object Notices {
         return Notification.Builder(context, STATUS)
             .setSmallIcon(R.drawable.ic_teez)
             .setContentTitle(title)
-            .setContentText(if (paused || now == null) null else now.artist)
+            .setContentText(now?.artist?.takeIf { !paused && it != now.videoSource })
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setShowWhen(false)

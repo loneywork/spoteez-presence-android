@@ -77,7 +77,7 @@ class Tracker(counted: List<Counted> = emptyList()) {
         var speed = 1f
         var sentAt: Long? = null
         var sentPositionMs: Long? = null
-        var sentDuration = false
+        var sentDurationMs: Long? = null
         var settled = false
         var counted = false
         var stoppedAt: Long? = null
@@ -90,6 +90,7 @@ class Tracker(counted: List<Counted> = emptyList()) {
     private val countedBefore = ArrayDeque(counted)
     private var shown: Track? = null
     private var idleSince: Long? = null
+    private var dueAt = Long.MAX_VALUE
     private val playingSince = HashMap<String, Long>()
     private val unknownMs = HashMap<String, Long>()
     private var unknownTick: Long? = null
@@ -100,6 +101,12 @@ class Tracker(counted: List<Counted> = emptyList()) {
 
     /** [now] is a monotonic clock that keeps counting in deep sleep, [wallSec] is unix time. */
     fun update(sessions: List<Session>, rules: Rules, now: Long, wallSec: Long): Result {
+        val result = look(sessions, rules, now, wallSec)
+        dueAt = result.wakeInMs?.let { now + it } ?: Long.MAX_VALUE
+        return result
+    }
+
+    private fun look(sessions: List<Session>, rules: Rules, now: Long, wallSec: Long): Result {
         val actions = ArrayList<Action>()
         val wakes = ArrayList<Long>()
 
@@ -111,7 +118,6 @@ class Tracker(counted: List<Counted> = emptyList()) {
         val candidates = if (rules.paused) emptyList() else live.mapNotNull { s -> resolve(s, rules)?.let { s to it } }
 
         val before = current
-        val sinceTick = before?.let { now - it.tickAt } ?: 0
         if (before != null) {
             count(before, sessions, rules, now)
             if (reached(before, rules)) actions += listen(before)
@@ -130,7 +136,7 @@ class Tracker(counted: List<Counted> = emptyList()) {
         }
 
         val (session, track) = best
-        val c = pick(session, track, sinceTick, now, wallSec)
+        val c = pick(session, track, now, wallSec)
         if (c !== before) before?.stop(now)
         current = c
         c.track = track
@@ -142,20 +148,24 @@ class Tracker(counted: List<Counted> = emptyList()) {
         c.positionMs = session.positionMs
         c.speed = session.speed
         c.tickAt = now
-        idleSince = null
 
         if (!c.playing) {
             // Buffering keeps the status but does not count as listening.
             val since = c.bufferingSince ?: now.also { c.bufferingSince = it }
             wakes += if (now - since < HICCUP_MS) HICCUP_MS - (now - since) else BUFFER_CHECK_MS
+            // But not the status of something else that has already stopped.
+            if (shown?.let(::key) == c.key) idleSince = null else clearWhenIdle(now, IDLE_MS, actions, wakes)
             return Result(actions, wakes.min())
         }
         c.bufferingSince = null
+        idleSince = null
 
         val music = track.videoSource == null
         if (music && !c.settled) {
             // Players often announce the new title before they reset the position.
-            c.startedAtSec = wallSec - (session.positionMs ?: 0) / 1000
+            // Live streams report hours or a clock there, which says nothing about when the person tuned in.
+            val at = session.positionMs
+            if (at != null && track.durationMs != null && at <= track.durationMs) c.startedAtSec = wallSec - at / 1000
         }
         val settleIn = SETTLE_MS - (now - c.createdAt)
         if (settleIn > 0) {
@@ -164,12 +174,13 @@ class Tracker(counted: List<Counted> = emptyList()) {
             c.settled = true
             val sentAt = c.sentAt
             val drifted = music && sentAt != null && drifted(c.sentPositionMs, session, now - sentAt)
-            val durationArrived = music && track.durationMs != null && !c.sentDuration
-            if (sentAt == null || resumed || drifted || durationArrived || now - sentAt >= RENEW_MS || !sameStatus(shown, track)) {
+            val lengthChanged = music && sentAt != null && track.durationMs != null && track.durationMs != c.sentDurationMs &&
+                (c.sentDurationMs == null || now - sentAt >= LENGTH_RESEND_MS)
+            if (sentAt == null || resumed || drifted || lengthChanged || now - sentAt >= RENEW_MS || !sameStatus(shown, track)) {
                 actions += Action.NowPlaying(track, session.positionMs)
                 c.sentAt = now
                 c.sentPositionMs = session.positionMs
-                c.sentDuration = track.durationMs != null
+                c.sentDurationMs = track.durationMs
                 shown = track
             }
         }
@@ -189,9 +200,16 @@ class Tracker(counted: List<Counted> = emptyList()) {
         if (c.playing) {
             val s = sessions.firstOrNull { it.id == c.session }
             val same = s != null && s.play == Play.PLAYING && resolve(s, rules)?.let(::key) == c.key
-            val until = if (same) now else s?.changedAt?.takeIf { it in c.tickAt..now } ?: now
+            val until = when {
+                same -> now
+                // The process was frozen and slept through the change: the new track has been on for a while.
+                s?.play == Play.PLAYING && now - dueAt > LATE_MS -> (now - (s.positionMs ?: 0)).coerceIn(c.tickAt, now)
+                else -> s?.changedAt?.takeIf { it in c.tickAt..now } ?: now
+            }
             // We wake up at least every RENEW_MS, so a longer gap means the process was frozen.
-            c.listenedMs += (min(until - c.tickAt, RENEW_MS + 60_000) * speed(c.speed)).toLong()
+            val heard = (min(until - c.tickAt, RENEW_MS + 60_000) * speed(c.speed)).toLong()
+            c.listenedMs += heard
+            c.positionMs = c.positionMs?.plus(heard)
         }
         c.tickAt = now
     }
@@ -214,15 +232,15 @@ class Tracker(counted: List<Counted> = emptyList()) {
         return Action.Listen(c.track, c.startedAtSec)
     }
 
-    private fun pick(s: Session, track: Track, sinceTick: Long, now: Long, wallSec: Long): Current {
+    private fun pick(s: Session, track: Track, now: Long, wallSec: Long): Current {
         val key = key(track)
         val video = track.videoSource != null
         val forget = if (video) FORGET_VIDEO_MS else FORGET_MS
         val known = recent.firstOrNull { it.key == key }
         if (known != null) {
             val fresh = known.stoppedAt?.let { now - it <= forget } ?: true
-            if (fresh && !restarted(known, s, track, if (known.playing) sinceTick else 0)) return known
             recent.remove(known)
+            if (fresh && !restarted(known, s, track)) return known.also(recent::addLast)
         }
         val c = Current(key, track, wallSec, now)
         if (known == null) {
@@ -234,17 +252,18 @@ class Tracker(counted: List<Counted> = emptyList()) {
         return c
     }
 
-    private fun restarted(c: Current, s: Session, track: Track, sinceTick: Long): Boolean {
+    private fun restarted(c: Current, s: Session, track: Track): Boolean {
         val interrupted = c !== current
         if (!c.counted && !interrupted) return false
         val after = s.positionMs
-        val before = c.positionMs?.let { it + (sinceTick * speed(c.speed)).toLong() }
+        val before = c.positionMs
         // Without positions, a counted song that comes back after another one is a new listen.
         if (after == null || before == null) return track.videoSource == null && c.counted && interrupted
         if (after >= RESTART_MS) return false
         val duration = track.durationMs
         // An ad inside a video may also jump to zero, so a video has to be watched to the end first.
         if (track.videoSource != null) return c.counted && duration != null && before > duration * 9 / 10
+        if (interrupted) return before > RESTART_MS
         return before > MIN_TRACK_MS || (duration != null && before > duration * 8 / 10)
     }
 
@@ -304,6 +323,8 @@ class Tracker(counted: List<Counted> = emptyList()) {
         const val FORGET_VIDEO_MS = 6 * 3_600_000L
         const val RESTART_MS = 5_000L
         const val HICCUP_MS = 5_000L
+        const val LATE_MS = 10_000L
+        const val LENGTH_RESEND_MS = 60_000L
         const val REMEMBER = 10
         const val BUFFER_CHECK_MS = 30_000L
 
@@ -313,11 +334,14 @@ class Tracker(counted: List<Counted> = emptyList()) {
         private fun speed(s: Session) = speed(s.speed)
         private fun speed(value: Float) = if (value > 0) value.coerceIn(0.25f, 4f) else 1f
 
-        /** A live stream grows longer all the time, and the server does not use a video's length anyway. */
-        private fun sameStatus(a: Track?, b: Track) =
-            a == b || (a != null && b.videoSource != null && a.copy(durationMs = null) == b.copy(durationMs = null))
+        /** A live stream grows longer all the time, so the length is looked at separately. */
+        private fun sameStatus(a: Track?, b: Track) = a?.copy(durationMs = null) == b.copy(durationMs = null)
 
-        private fun clean(s: String?) = s?.replace(Regex("\\s+"), " ")?.trim()?.take(256)?.trim()?.ifEmpty { null }
+        /** The same spaces the server collapses, or our own status would come back looking like someone else's. */
+        private val spaces = Regex("[\\s\\u001c-\\u001f\\u0085\\p{Z}]+")
+
+        private fun clean(s: String?) = s?.replace(spaces, " ")?.trim()?.take(256)
+            ?.let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }?.trim()?.ifEmpty { null }
 
         fun resolve(s: Session, rules: Rules): Track? {
             if (s.ad || s.remote) return null

@@ -228,4 +228,56 @@ class SenderTest {
         assertEquals(10_000L, Sender.backoff(2))
         assertEquals(600_000L, Sender.backoff(50))
     }
+
+    @Test fun nbspTitleIsTakenDown() = runTest {
+        val s = sender()
+        val t = Tracker.resolve(Session("a", "com.google.android.youtube", "Кино\u00A0Кукушка\u3000live", "Канал", play = Play.PLAYING), Rules())!!
+        s.post(Action.NowPlaying(t, 0)); runCurrent()
+        calls.clear()
+        answer = { Reply(200, """{"now_playing":{"artist":"Канал","track":"Кино Кукушка live"}}""") }
+        s.post(Action.Clear(t)); runCurrent()
+        assertEquals(listOf("GET", "DELETE"), calls.map { it.method })
+    }
+
+    @Test fun lostReplyThenOtherTrackThenPause() = runTest {
+        val s = sender()
+        val b = song.copy(title = "B")
+        answer = { Reply(0) }
+        s.post(Action.NowPlaying(song, 0)); runCurrent()
+        s.post(Action.NowPlaying(b, 0)); runCurrent()
+        s.post(Action.Clear(b))
+        calls.clear()
+        answer = { Reply(200, """{"now_playing":{"artist":"Кино","track":"Кукушка"}}""") }
+        runCurrent()
+        assertEquals(listOf("GET", "DELETE"), calls.map { it.method })
+    }
+
+    @Test fun disconnectWhileFirstStatusInFlight() = runTest {
+        val s = sender()
+        answer = { c -> if (c.method == "POST") { token = null; s.disconnect("stu_x") }; Reply(200, """{"now_playing":{"artist":"Кино","track":"Кукушка"}}""") }
+        s.post(Action.NowPlaying(song, 0)); runCurrent()
+        assertTrue(calls.any { it.method == "DELETE" })
+    }
+
+    @Test fun statusAfterTokenReplaced() = runTest {
+        val s = sender()
+        answer = { Reply(401, "{}") }
+        s.post(Action.NowPlaying(song, 0)); runCurrent()
+        calls.clear(); answer = { Reply(200, "{}") }
+        token = "stu_new"; s.retry(); runCurrent()
+        assertEquals(listOf("/now-playing"), calls.map { it.path })
+    }
+
+    @Test fun anotherAccountHearsWhatIsPlayingAndTheOldOneForgets() = runTest {
+        val s = sender()
+        s.post(Action.NowPlaying(song, 0))
+        runCurrent()
+        calls.clear()
+        answer = { Reply(200, """{"now_playing":{"artist":"Кино","track":"Кукушка"}}""") }
+        token = "stu_other"
+        s.reconnect("stu_x", sameAccount = false)
+        runCurrent()
+        assertEquals(setOf("GET", "DELETE", "POST"), calls.map { it.method }.toSet())
+        assertEquals(listOf(Delivered("Кино", "Кукушка")), delivered.value)
+    }
 }

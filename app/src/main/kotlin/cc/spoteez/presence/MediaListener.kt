@@ -23,7 +23,30 @@ import kotlinx.coroutines.launch
  * Notifications themselves are ignored, except the site name in a browser's player notification.
  */
 class MediaListener : NotificationListenerService() {
-    private class Watched(val id: String, val controller: MediaController, val callback: MediaController.Callback)
+    private class Watched(val id: String, val controller: MediaController) {
+        lateinit var callback: MediaController.Callback
+        /** Reading it from the player every time would copy the cover as well. */
+        var info = Info(controller.metadata)
+    }
+
+    private class Info(meta: MediaMetadata?) {
+        val mediaId = meta?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        val title = text(meta, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        val artist = text(
+            meta, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
+            MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
+        )
+        val album = text(meta, MediaMetadata.METADATA_KEY_ALBUM)
+        val cover = listOf(
+            MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+        ).firstNotNullOfOrNull { k -> meta?.getString(k)?.takeIf { it.startsWith("http") } }
+        val durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        val ad = meta?.getLong("android.media.metadata.ADVERTISEMENT") == 1L || mediaId?.startsWith("spotify:ad:") == true
+
+        private fun text(meta: MediaMetadata?, vararg keys: String) =
+            keys.firstNotNullOfOrNull { k -> meta?.getText(k)?.toString()?.takeIf(String::isNotBlank) }
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val tracker get() = app.tracker
@@ -31,6 +54,7 @@ class MediaListener : NotificationListenerService() {
     private var watched = LinkedHashMap<MediaSession.Token, Watched>()
     private val domains = HashMap<MediaSession.Token, String>()
     private var nextId = 0
+    private var soon = false
     private var rulesJob: Job? = null
 
     private val component by lazy { ComponentName(this, MediaListener::class.java) }
@@ -81,6 +105,7 @@ class MediaListener : NotificationListenerService() {
         manager.removeOnActiveSessionsChangedListener(onSessions)
         watch(emptyList())
         handler.removeCallbacks(evaluate)
+        soon = false
         // Two passes: the first notices the silence, the second one is past the grace period.
         run(emptyList(), SystemClock.elapsedRealtime())
         run(emptyList(), SystemClock.elapsedRealtime() + Tracker.IDLE_MS)
@@ -107,7 +132,8 @@ class MediaListener : NotificationListenerService() {
     private fun watch(controllers: List<MediaController>) {
         val fresh = LinkedHashMap<MediaSession.Token, Watched>()
         for (c in controllers) {
-            fresh[c.sessionToken] = watched.remove(c.sessionToken) ?: Watched("s${nextId++}", c, callback()).also {
+            fresh[c.sessionToken] = watched.remove(c.sessionToken) ?: Watched("s${nextId++}", c).also {
+                it.callback = callback(it)
                 c.registerCallback(it.callback, handler)
             }
         }
@@ -117,29 +143,35 @@ class MediaListener : NotificationListenerService() {
         soon()
     }
 
-    private fun callback() = object : MediaController.Callback() {
+    private fun callback(w: Watched) = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = soon()
-        override fun onMetadataChanged(metadata: MediaMetadata?) = soon()
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            w.info = Info(metadata)
+            soon()
+        }
+
         override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = soon()
         override fun onSessionDestroyed() = soon()
     }
 
     /** Players fire several callbacks per change, so they are handled together. */
     private fun soon() {
+        // A player that never stops firing must not put this off forever.
+        if (soon) return
+        soon = true
         handler.removeCallbacks(evaluate)
         handler.postDelayed(evaluate, 100)
     }
 
     private fun evaluate() {
+        soon = false
         val now = SystemClock.elapsedRealtime()
         val wake = run(watched.values.mapNotNull { w -> runCatching { snapshot(w, now) }.getOrNull() }, now)
         app.live.value = Live(connected = true, now = tracker.nowPlaying)
-        handler.removeCallbacks(evaluate)
-        if (wake != null) {
-            // With the screen off the phone may fall asleep before a pause is reported.
-            if (wake <= SHORT_WAKE_MS) wakeLock.acquire(wake + SEND_MS)
-            handler.postDelayed(evaluate, wake)
-        }
+        // With the screen off the phone may fall asleep before a pause is reported.
+        if (wake != null && wake <= SHORT_WAKE_MS) wakeLock.acquire(wake + SEND_MS)
+        // The look itself may have changed the settings, and then the next one is already on its way.
+        if (wake != null && !soon) handler.postDelayed(evaluate, wake)
     }
 
     private fun run(sessions: List<Session>, now: Long): Long? {
@@ -170,7 +202,7 @@ class MediaListener : NotificationListenerService() {
 
     private fun snapshot(w: Watched, now: Long): Session {
         val c = w.controller
-        val meta = c.metadata
+        val info = w.info
         val state = c.playbackState
         val play = when (state?.state) {
             PlaybackState.STATE_PLAYING, PlaybackState.STATE_FAST_FORWARDING, PlaybackState.STATE_REWINDING -> Play.PLAYING
@@ -185,28 +217,20 @@ class MediaListener : NotificationListenerService() {
                 it
             }
         }
-        fun text(vararg keys: String) = keys.firstNotNullOfOrNull { k -> meta?.getText(k)?.toString()?.takeIf(String::isNotBlank) }
-        val mediaId = meta?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
         return Session(
             id = w.id,
             pkg = c.packageName,
-            title = text(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
-            artist = text(
-                MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
-                MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
-            ),
-            album = text(MediaMetadata.METADATA_KEY_ALBUM),
-            cover = listOf(
-                MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI,
-                MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
-            ).firstNotNullOfOrNull { k -> meta?.getString(k)?.takeIf { it.startsWith("http") } },
-            durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION),
+            title = info.title,
+            artist = info.artist,
+            album = info.album,
+            cover = info.cover,
+            durationMs = info.durationMs,
             positionMs = position,
             speed = state?.playbackSpeed ?: 1f,
             play = play,
-            ad = meta?.getLong("android.media.metadata.ADVERTISEMENT") == 1L || mediaId?.startsWith("spotify:ad:") == true,
+            ad = info.ad,
             remote = c.playbackInfo.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE,
-            mediaId = mediaId,
+            mediaId = info.mediaId,
             domain = domains[c.sessionToken],
             changedAt = state?.lastPositionUpdateTime?.takeIf { it > 0 },
         )

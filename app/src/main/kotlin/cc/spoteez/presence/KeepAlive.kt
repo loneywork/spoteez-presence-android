@@ -19,7 +19,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** A foreground service with nothing to do but keep the system from freezing or killing the listener. */
+/**
+ * A foreground service with nothing to do but keep the system from freezing or killing the listener:
+ * Android 17 QPR2 freezes idle ones, and most vendors put unused apps to sleep.
+ */
 class KeepAlive : Service() {
     private var job: Job? = null
     private var watch: Job? = null
@@ -74,30 +77,18 @@ class KeepAlive : Service() {
     companion object {
         private var running: KeepAlive? = null
 
-        private val aggressive = setOf(
-            "xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "realme", "oneplus", "vivo", "iqoo",
-            "tecno", "infinix", "itel", "meizu", "asus", "lenovo", "nothing",
-        )
-
-        /** Android 17 QPR2 freezes idle listeners, and these vendors kill background apps. */
-        val neededByDefault: Boolean
-            get() = Build.MANUFACTURER.lowercase() in aggressive || freezesListeners
-
-        private val freezesListeners: Boolean
-            get() = Build.VERSION.SDK_INT > 37 ||
-                (Build.VERSION.SDK_INT == 37 && Build.getMinorSdkVersion(Build.VERSION.SDK_INT_FULL) >= 2)
-
         fun wanted(context: Context): Boolean {
             val s = context.app.store.settings.value
             // The system connects the listener a moment before it writes the access down.
             val access = context.app.live.value.connected || MediaListener.hasAccess(context)
-            return s.token != null && access && (s.keepAlive ?: neededByDefault)
+            return s.token != null && access && s.keepAlive
         }
 
         fun sync(context: Context) {
             if (!wanted(context)) {
                 // A service still being started stops itself: stopping it from outside would crash the app.
                 running?.stopSelf()
+                running = null
                 return
             }
             if (running != null) return

@@ -5,11 +5,9 @@
     <string name="connect_text">The app sees which player is on and tells @SpoTEEZbot. Regular YouTube goes there as video, is saved to your history in the bot and is never sent to Last.fm.</string>
     <string name="connect_step1">Open the bot and send /scrobble_token</string>
     <string name="connect_step2">Copy the token it replies with</string>
-    <string name="connect_step3">Paste it here</string>
+    <string name="connect_step3">Tap the button below</string>
     <string name="connect_reuse">Already using the browser extension? Paste the same token: a new one disconnects it.</string>
     <string name="open_bot">Open the bot</string>
-    <string name="token">Token</string>
-    <string name="connect">Connect</string>
     <string name="error_token">This token doesn\'t work. Copy it again or get a new one.</string>
     <string name="error_network">Can\'t reach the server. Check your connection and try again.</string>
     <string name="access_title">Allow notification access</string>
@@ -64,4 +62,12 @@
     <string name="ask_browser_text">Only music and video sites we know are sent.</string>
     <string name="channel_status">Background mode</string>
     <string name="channel_new_apps">New apps</string>
+    <string name="paste_and_connect">Paste token and connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="token_by_hand">Or paste the token here</string>
+    <string name="done">Done</string>
+    <string name="tile">Send to SpoTEEZ</string>
+    <string name="sleep_samsung">Samsung may put the app to sleep if you don\'t open it for a few days. Add SpoTEEZ to “Never auto sleeping apps”.</string>
+    <string name="sleep_autostart">This phone stops apps that run in the background. Allow autostart for SpoTEEZ and turn off battery limits for it.</string>
+    <string name="sleep_other">This phone may stop apps that run in the background. In the app info open the battery section and allow unrestricted use.</string>
 </resources>

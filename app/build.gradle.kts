@@ -34,6 +34,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+        // The release as it is, but signed with the debug key and by default against the mock server.
+        create("smoke") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("String", "API_URL", "\"${providers.gradleProperty("apiUrl").getOrElse("http://127.0.0.1:8099")}\"")
+        }
     }
 
     compileOptions {

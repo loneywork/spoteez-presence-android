@@ -27,11 +27,13 @@ class Sender(
 ) {
     private sealed interface Status {
         data class Playing(val action: Action.NowPlaying, val at: Long) : Status
-        data class Clear(val ours: List<Delivered>) : Status
+        data class Clear(val track: Track?) : Status
     }
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var status: Status? = null
+    /** What is on right now, to be told again to another account. */
+    private var playing: Status.Playing? = null
 
     private val problems = MutableStateFlow<Set<Problem>>(emptySet())
     val problem: StateFlow<Set<Problem>> = problems.asStateFlow()
@@ -48,9 +50,14 @@ class Sender(
 
     fun post(action: Action) {
         when (action) {
-            is Action.NowPlaying -> status = Status.Playing(action, clock())
-            // The previous status may still be on the server if this one never got through.
-            is Action.Clear -> status = Status.Clear(delivered.value + shown(action.track))
+            is Action.NowPlaying -> {
+                playing = Status.Playing(action, clock())
+                status = playing
+            }
+            is Action.Clear -> {
+                playing = null
+                status = Status.Clear(action.track)
+            }
             is Action.Listen -> queue.update { (it + QueuedListen(listen(action), action.track.pkg)).takeLast(QUEUE_MAX) }
             is Action.Ask -> return
         }
@@ -60,7 +67,7 @@ class Sender(
     /** Takes down what an earlier run of the app left on the server, unless something is playing again. */
     fun clearLeftover() {
         if (status == null && delivered.value.isNotEmpty()) {
-            status = Status.Clear(delivered.value)
+            status = Status.Clear(null)
             wake.trySend(Unit)
         }
     }
@@ -91,13 +98,22 @@ class Sender(
         val s = status ?: return true
         val reply = when (s) {
             is Status.Playing -> {
+                // Written down first: if the reply is lost, the status may still be there.
+                delivered.update { (it - shown(s.action.track) + shown(s.action.track)).takeLast(ATTEMPTS) }
                 val path = if (s.action.track.videoSource != null) "/video/now-playing" else "/now-playing"
                 call("POST", path, token, json.encodeToString(nowPlaying(s.action, clock() - s.at)))
             }
-            is Status.Clear -> clear(token, s.ours)
+            is Status.Clear -> clear(token, delivered.value + listOfNotNull(s.track?.let(::shown)))
+        }
+        if (token != token()) {
+            // Disconnected or given another token while the request was on its way.
+            if (s is Status.Playing) clear(token, listOf(shown(s.action.track)))
+            return token() == null || status == null
         }
         note(reply)
         if (reply.temporary) return false
+        // Kept until the person pastes a new token.
+        if (reply.code == 401) return true
         if (reply.ok) delivered.update { if (s is Status.Playing) listOf(shown(s.action.track)) else emptyList() }
         if (status === s) status = null
         return true
@@ -110,12 +126,24 @@ class Sender(
         return if (me.ok && now != null && ours.any { isOurs(now, it) }) call("DELETE", "/now-playing", token, null) else me
     }
 
+    /** A new token: another account has not heard about what is playing, and the old one should forget it. */
+    fun reconnect(oldToken: String?, sameAccount: Boolean) {
+        if (oldToken != null && !sameAccount) takeDown(oldToken)
+        status = status ?: playing
+        wake.trySend(Unit)
+    }
+
     /** Forgets everything; the status is taken down with the token that put it up. */
     fun disconnect(token: String) {
+        takeDown(token)
+        status = null
+        playing = null
+        problems.value = emptySet()
+    }
+
+    private fun takeDown(token: String) {
         val ours = delivered.value
         delivered.update { emptyList() }
-        status = null
-        problems.value = emptySet()
         if (ours.isNotEmpty()) scope.launch { clear(token, ours) }
     }
 
@@ -164,6 +192,7 @@ class Sender(
     companion object {
         const val QUEUE_MAX = 1000
         const val BATCH = 50
+        private const val ATTEMPTS = 5
         const val LISTEN_MAX_AGE_SEC = 14 * 86_400L - 600
         private const val MAX_SEC = 3600L
 

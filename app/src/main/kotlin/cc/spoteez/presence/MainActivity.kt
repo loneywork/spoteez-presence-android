@@ -113,6 +113,9 @@ fun Context.open(intent: Intent): Boolean = try {
     true
 } catch (e: ActivityNotFoundException) {
     false
+} catch (e: SecurityException) {
+    // Some vendors keep their settings screens to themselves.
+    false
 }
 
 private fun Context.openListenerSettings() {
