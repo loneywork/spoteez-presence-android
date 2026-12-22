@@ -298,6 +298,12 @@ class TrackerTest {
         assertNull(Apps.publicCover("http://i.scdn.co/image/1"))
         assertNull(Apps.publicCover("https://i.scdn.co.evil.com/1"))
         assertNull(Apps.publicCover("https://i.scdn.co@evil.com/1"))
+        assertEquals(
+            "https://i1.sndcdn.com/artworks-abc-t500x500.jpg",
+            Apps.publicCover("content://com.soundcloud.android.imageProvider/artworks-abc-t500x500.jpg?_HOST_=i1.sndcdn.com&_PROTOCOL_=https"),
+        )
+        assertNull(Apps.publicCover("content://com.example/cover.jpg?_HOST_=evil.com"))
+        assertNull(Apps.publicCover("content://media/external/audio/albumart/12"))
     }
 
     @Test fun adsCastAndPodcastsAreSkipped() {

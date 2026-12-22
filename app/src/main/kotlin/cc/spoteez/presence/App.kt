@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,10 @@ class App : Application() {
     lateinit var sender: Sender
     lateinit var tracker: Tracker
     lateinit var pairing: Pairing
+    private val sendLock by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "spoteez:send")
+            .apply { setReferenceCounted(false) }
+    }
     private val pairHttp = UrlHttp(BuildConfig.PAIR_URL)
     val live = MutableStateFlow(Live())
     val browsers = MutableStateFlow(Apps.browsers)
@@ -42,6 +47,7 @@ class App : Application() {
             UrlHttp(BuildConfig.API_URL), scope, Dispatchers.IO,
             clock = SystemClock::elapsedRealtime, wallSec = { System.currentTimeMillis() / 1000 },
             onLastfm = { state -> store.settings.update { it.copy(lastfm = state) } },
+            stayAwake = { ms -> if (ms > 0) sendLock.acquire(ms) else if (sendLock.isHeld) sendLock.release() },
         )
         pairing = Pairing(
             pairHttp, scope, Dispatchers.IO, { System.currentTimeMillis() / 1000 }, store.pairing,

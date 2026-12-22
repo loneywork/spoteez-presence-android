@@ -105,10 +105,18 @@ object Apps {
     )
 
     /** Covers only from public music CDNs: a home server's link may carry the person's login. */
-    fun publicCover(url: String?): String? {
+    fun publicCover(link: String?): String? {
+        val url = link?.let(::unwrap)
         if (url == null || url.length > 1024 || !url.startsWith("https://")) return null
         val host = url.removePrefix("https://").takeWhile { it != '/' && it != '?' && it != '#' }.lowercase()
         return url.takeIf { coverHosts.any { host == it || host.endsWith(".$it") } }
+    }
+
+    /** SoundCloud hands out its covers as content://…/path.jpg?_HOST_=i1.sndcdn.com. */
+    private fun unwrap(link: String): String {
+        if (!link.startsWith("content://")) return link
+        val host = Regex("[?&]_HOST_=([A-Za-z0-9.-]+)").find(link)?.groupValues?.get(1) ?: return link
+        return "https://$host/" + link.removePrefix("content://").substringBefore('?').substringAfter('/', "")
     }
 
     fun videoSource(pkg: String): String = videoSources[pkg] ?: "VIDEO"

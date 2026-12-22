@@ -24,6 +24,7 @@ class SenderTest {
     private var rules = Rules(modes = mapOf("yt" to AppMode.VIDEO, "sp" to AppMode.MUSIC), musicHistory = true)
     private var token: String? = "stu_x"
     private var learned: PhoneLastfm? = null
+    private var awake = false
     private lateinit var delivered: Saved<List<Delivered>>
     private lateinit var queue: Saved<List<QueuedListen>>
     private val dir = File.createTempFile("spoteez", "").let { it.delete(); it.mkdirs(); it }
@@ -37,6 +38,7 @@ class SenderTest {
             { this@SenderTest.token }, { rules }, queue, delivered, http, backgroundScope, StandardTestDispatcher(testScheduler),
             clock = { testScheduler.currentTime }, wallSec = { 10_000_000 + testScheduler.currentTime / 1000 },
             onLastfm = { learned = it },
+            stayAwake = { awake = it > 0 },
         ).also { it.start() }
     }
 
@@ -363,5 +365,22 @@ class SenderTest {
         assertFalse(r.toLastfm("com.android.chrome", "open.spotify.com"))
         assertTrue(r.toLastfm("com.android.chrome", "music.youtube.com"))
         assertFalse(r.keepsMusic("com.android.chrome", "open.spotify.com"))
+    }
+
+    @Test fun thePhoneStaysAwakeUntilTheStatusIsDelivered() = runTest {
+        var during = false
+        answer = { during = awake; Reply(200, "{}") }
+        val s = sender()
+        s.post(Action.NowPlaying(song, 0))
+        runCurrent()
+        assertTrue(during)
+        assertFalse(awake)
+
+        answer = { Reply(0) }
+        s.post(Action.NowPlaying(video, 0))
+        advanceTimeBy(8_000)
+        assertTrue("the first retries are worth waiting for", awake)
+        advanceTimeBy(120_000)
+        assertFalse("but not a whole night without a connection", awake)
     }
 }

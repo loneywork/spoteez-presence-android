@@ -1,5 +1,6 @@
 package cc.spoteez.presence
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
@@ -40,7 +41,7 @@ class MediaListener : NotificationListenerService() {
         val cover = listOf(
             MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI,
             MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
-        ).firstNotNullOfOrNull { k -> meta?.getString(k)?.takeIf { it.startsWith("http") } }
+        ).firstNotNullOfOrNull { k -> Apps.publicCover(meta?.getString(k)) }
         val durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val ad = meta?.getLong("android.media.metadata.ADVERTISEMENT") == 1L || mediaId?.startsWith("spotify:ad:") == true
 
@@ -51,6 +52,8 @@ class MediaListener : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private val tracker get() = app.tracker
     private val evaluate = Runnable { evaluate() }
+    private val alarms by lazy { getSystemService(AlarmManager::class.java) }
+    private val onAlarm = AlarmManager.OnAlarmListener { evaluate() }
     private var watched = LinkedHashMap<MediaSession.Token, Watched>()
     private val domains = HashMap<MediaSession.Token, String>()
     private var nextId = 0
@@ -104,7 +107,7 @@ class MediaListener : NotificationListenerService() {
         rulesJob?.cancel()
         manager.removeOnActiveSessionsChangedListener(onSessions)
         watch(emptyList())
-        handler.removeCallbacks(evaluate)
+        cancelLook()
         soon = false
         // Two passes: the first notices the silence, the second one is past the grace period.
         run(emptyList(), SystemClock.elapsedRealtime())
@@ -159,21 +162,34 @@ class MediaListener : NotificationListenerService() {
         // A player that never stops firing must not put this off forever.
         if (soon) return
         soon = true
-        handler.removeCallbacks(evaluate)
+        // With the screen off the processor may fall asleep right after the player's call.
+        wakeLock.acquire(SEND_MS)
+        cancelLook()
         handler.postDelayed(evaluate, 100)
     }
 
     private fun evaluate() {
         soon = false
+        cancelLook()
         val now = SystemClock.elapsedRealtime()
         val sessions = watched.values.mapNotNull { w -> runCatching { snapshot(w, now) }.getOrNull() }
         val wake = run(sessions, now)
         val playing = tracker.nowPlaying
         app.live.value = Live(true, playing, if (playing == null) Tracker.silent(sessions, app.rules) else null)
-        // With the screen off the phone may fall asleep before a pause is reported.
-        if (wake != null && wake <= SHORT_WAKE_MS) wakeLock.acquire(wake + SEND_MS)
         // The look itself may have changed the settings, and then the next one is already on its way.
-        if (wake != null && !soon) handler.postDelayed(evaluate, wake)
+        if (wake == null || soon) return
+        if (wake <= SHORT_WAKE_MS) {
+            wakeLock.acquire(wake + SEND_MS)
+            handler.postDelayed(evaluate, wake)
+        } else {
+            // Handler timers stand still while the phone sleeps, an alarm wakes it up.
+            alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, now + wake, "spoteez:look", onAlarm, handler)
+        }
+    }
+
+    private fun cancelLook() {
+        handler.removeCallbacks(evaluate)
+        alarms.cancel(onAlarm)
     }
 
     private fun run(sessions: List<Session>, now: Long): Long? {

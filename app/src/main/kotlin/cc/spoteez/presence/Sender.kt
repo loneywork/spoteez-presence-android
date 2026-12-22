@@ -25,6 +25,8 @@ class Sender(
     private val clock: () -> Long,
     private val wallSec: () -> Long,
     private val onLastfm: (PhoneLastfm) -> Unit = {},
+    /** Keeps the processor from falling asleep for so many milliseconds; 0 lets it. */
+    private val stayAwake: (Long) -> Unit = {},
 ) {
     private sealed interface Status {
         data class Playing(val action: Action.NowPlaying, val at: Long) : Status
@@ -43,8 +45,11 @@ class Sender(
         var failures = 0
         while (true) {
             wake.tryReceive()
+            if (status != null || queue.value.isNotEmpty()) stayAwake(AWAKE_MS)
             val done = deliver()
             failures = if (done) 0 else failures + 1
+            // The first retries come soon, so they are worth staying awake for; after that the next event will do.
+            if (done || failures > AWAKE_RETRIES) stayAwake(0)
             if (done) wake.receive() else withTimeoutOrNull(backoff(failures)) { wake.receive() }
         }
     }
@@ -200,6 +205,8 @@ class Sender(
     companion object {
         const val QUEUE_MAX = 1000
         const val BATCH = 50
+        private const val AWAKE_MS = 60_000L
+        private const val AWAKE_RETRIES = 3
         private const val ATTEMPTS = 5
         const val LISTEN_MAX_AGE_SEC = 14 * 86_400L - 600
         private const val MAX_SEC = 3600L
