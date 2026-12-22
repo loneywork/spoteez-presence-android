@@ -407,6 +407,11 @@ fun HomeScreen(
         onPauseOrDispose { }
     }
     val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(Unit) {
+        scope.launch { app.checkUpdate(Updates.ON_OPEN_MS) }
+        onPauseOrDispose { }
+    }
+    val update = settings.update?.takeIf { settings.checkUpdates && Updates.newer(it.version, BuildConfig.VERSION_NAME) }
     var leaving by rememberSaveable { mutableStateOf(false) }
     var all by rememberSaveable { mutableStateOf(false) }
     val rules = settings.rules(browsers)
@@ -429,6 +434,9 @@ fun HomeScreen(
                     Problem.LASTFM -> Notice(stringResource(R.string.problem_lastfm), Choice(R.string.lastfm_sign_in) { context.web("$BOT?start=lastfm") })
                     Problem.SUBSCRIBE -> Notice(stringResource(R.string.problem_subscribe), Choice(R.string.open_channel) { context.web(CHANNEL) })
                 }
+            }
+            if (update != null) {
+                item { Notice(stringResource(R.string.update_title, update.version), Choice(R.string.update_download) { context.web(update.url) }) }
             }
             item { NowCard(live, game, lastGame.takeIf { settings.games }, settings.paused, problems, app::setPaused, onListenerSettings) }
             if (settings.games && !usage) {
@@ -515,6 +523,15 @@ fun HomeScreen(
                     app.store.settings.update { it.copy(keepAlive = on) }
                 }
             }
+            if (BuildConfig.UPDATE_URL.isNotEmpty()) {
+                item {
+                    SwitchRow(R.string.updates, R.string.updates_sub, settings.checkUpdates) { on ->
+                        app.store.settings.update { it.copy(checkUpdates = on) }
+                        if (on) scope.launch { app.checkUpdate(0) }
+                    }
+                }
+            }
+            item { Muted(stringResource(R.string.version, BuildConfig.VERSION_NAME)) }
             if (!canNotify && settings.askedForNotices) {
                 item { ActionRow(stringResource(R.string.notices_off), stringResource(R.string.notices_off_sub), onNoticeSettings) }
             }

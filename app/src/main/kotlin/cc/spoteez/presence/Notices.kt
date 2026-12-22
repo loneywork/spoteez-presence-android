@@ -13,6 +13,8 @@ import android.net.Uri
 object Notices {
     const val KEEP_ALIVE_ID = 1
     private const val ASK_ID = 2
+    private const val UPDATE_ID = 3
+    private const val UPDATES = "updates"
     private const val STATUS = "status"
     private const val NEW_APPS = "new_apps"
 
@@ -26,6 +28,29 @@ object Notices {
             NotificationChannel(NEW_APPS, context.getString(R.string.channel_new_apps), NotificationManager.IMPORTANCE_DEFAULT)
                 .apply { setSound(null, null) },
         )
+        m.createNotificationChannel(
+            NotificationChannel(UPDATES, context.getString(R.string.channel_updates), NotificationManager.IMPORTANCE_LOW),
+        )
+    }
+
+    /** Returns false if it cannot be seen, so that the version is told about later. */
+    fun update(context: Context, update: Update): Boolean {
+        val m = context.getSystemService(NotificationManager::class.java)
+        if (!m.areNotificationsEnabled()) return false
+        val download = PendingIntent.getActivity(
+            context, 0, Intent(Intent.ACTION_VIEW, Uri.parse(update.url)), PendingIntent.FLAG_IMMUTABLE,
+        )
+        m.notify(
+            UPDATE_ID,
+            Notification.Builder(context, UPDATES)
+                .setSmallIcon(R.drawable.ic_teez)
+                .setContentTitle(context.getString(R.string.update_title, update.version))
+                .setContentText(context.getString(R.string.update_tap))
+                .setContentIntent(download)
+                .setAutoCancel(true)
+                .build(),
+        )
+        return true
     }
 
     fun allowed(context: Context): Boolean {

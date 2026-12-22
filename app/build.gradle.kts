@@ -1,8 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+// The release key stays outside the repository; without it the release build is left unsigned.
+val keystore = Properties().apply { rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
+val releases = "https://api.github.com/repos/loneywork/spoteez-presence-android/releases/latest"
 
 android {
     namespace = "cc.spoteez.presence"
@@ -14,8 +20,8 @@ android {
         applicationId = "cc.spoteez.presence"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.5.0"
         val api = providers.gradleProperty("apiUrl").getOrElse("https://api.spoteez.cc/api/v1")
         buildConfigField("String", "API_URL", "\"$api/me\"")
         buildConfigField("String", "PAIR_URL", "\"$api/presence\"")
@@ -26,11 +32,24 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (!keystore.isEmpty) create("release") {
+            storeFile = file(keystore.getProperty("storeFile"))
+            storePassword = keystore.getProperty("storePassword")
+            keyAlias = keystore.getProperty("keyAlias")
+            keyPassword = keystore.getProperty("storePassword")
+        }
+    }
+
     buildTypes {
+        // Test builds are another app signed with another key, so the releases cannot update them.
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("String", "UPDATE_URL", "\"${providers.gradleProperty("updateUrl").getOrElse("")}\"")
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
+            buildConfigField("String", "UPDATE_URL", "\"$releases\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -40,6 +59,7 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("String", "UPDATE_URL", "\"${providers.gradleProperty("updateUrl").getOrElse("")}\"")
         }
     }
 

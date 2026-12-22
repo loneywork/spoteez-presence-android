@@ -130,4 +130,11 @@
     <string name="playing_game">Вы в игре</string>
     <string name="playing_game_also">В игре: %1$s</string>
     <string name="last_game">Последняя игра: %1$s. Пока вы в ней, она видна в чатах</string>
+    <string name="update_title">Вышла версия %1$s</string>
+    <string name="update_tap">Нажмите, чтобы скачать, и установите поверх</string>
+    <string name="update_download">Скачать</string>
+    <string name="updates">Проверять обновления</string>
+    <string name="updates_sub">Раз в день спрашиваем у GitHub, есть ли новая версия</string>
+    <string name="version">Версия %1$s</string>
+    <string name="channel_updates">Обновления</string>
 </resources>

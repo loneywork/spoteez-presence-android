@@ -37,6 +37,11 @@ data class Settings(
     val askedForNotices: Boolean = false,
     val sleepHintDone: Boolean = false,
     val keepAlive: Boolean = true,
+    val checkUpdates: Boolean = true,
+    /** The newest release seen, kept until this app is that new. */
+    val update: Update? = null,
+    val updateCheckedAt: Long = 0,
+    val updateTold: String? = null,
 ) {
     fun rules(browsers: Set<String>) = Rules(
         modes, asked, paused || token == null, musicHistory, browsers, lastfm?.enabled == true, noLastfm,

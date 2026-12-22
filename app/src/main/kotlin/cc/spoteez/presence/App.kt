@@ -12,6 +12,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -58,6 +59,12 @@ class App : Application() {
         games.start()
         findBrowsers()
         sender.start()
+        scope.launch {
+            while (true) {
+                checkUpdate(Updates.EVERY_MS)
+                delay(Updates.ON_OPEN_MS)
+            }
+        }
         scope.launch { rulesFlow.collect { sender.retry() } }
         Notices.createChannels(this)
         try {
@@ -75,6 +82,21 @@ class App : Application() {
         } catch (e: SecurityException) {
             // A known Android 11 bug; the sender's own retries cover for it.
             Log.w("SpoTEEZ", "no network callback", e)
+        }
+    }
+
+    /** Asks GitHub for the latest release, unless that was done less than [every] ms ago. */
+    suspend fun checkUpdate(every: Long) {
+        val s = store.settings.value
+        val now = System.currentTimeMillis()
+        if (BuildConfig.UPDATE_URL.isEmpty() || !s.checkUpdates || now - s.updateCheckedAt in 0 until every) return
+        val reply = withContext(Dispatchers.IO) { UrlHttp(BuildConfig.UPDATE_URL).send("GET", "", null, null) }
+        val release = runCatching { json.decodeFromString<Release>(reply.body) }.getOrNull()
+        if (!reply.ok || release == null) return
+        val update = Updates.found(release, BuildConfig.VERSION_NAME)
+        store.settings.update { it.copy(update = update, updateCheckedAt = now) }
+        if (update != null && update.version != store.settings.value.updateTold && Notices.update(this, update)) {
+            store.settings.update { it.copy(updateTold = update.version) }
         }
     }
 
