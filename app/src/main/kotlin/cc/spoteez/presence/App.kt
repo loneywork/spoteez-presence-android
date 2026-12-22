@@ -27,6 +27,7 @@ class App : Application() {
     lateinit var sender: Sender
     lateinit var tracker: Tracker
     lateinit var pairing: Pairing
+    lateinit var games: GameWatcher
     private val sendLock by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "spoteez:send")
             .apply { setReferenceCounted(false) }
@@ -53,6 +54,8 @@ class App : Application() {
             pairHttp, scope, Dispatchers.IO, { System.currentTimeMillis() / 1000 }, store.pairing,
         ) { token, user -> connect(token, user?.id, user?.firstName ?: user?.username) }
         pairing.resume()
+        games = GameWatcher(this, GameReporter(pairHttp, Dispatchers.IO, SystemClock::elapsedRealtime), scope, Dispatchers.IO)
+        games.start()
         findBrowsers()
         sender.start()
         scope.launch { rulesFlow.collect { sender.retry() } }
@@ -63,6 +66,7 @@ class App : Application() {
                     override fun onAvailable(network: Network) {
                         scope.launch {
                             sender.retry()
+                            games.poke()
                             leave()
                         }
                     }
@@ -158,7 +162,7 @@ class App : Application() {
             sender.disconnect(token)
             unlink(token)
         }
-        store.settings.update { it.copy(token = null, userId = null, userName = null, lastfm = null, askLastfm = false) }
+        store.settings.update { it.copy(token = null, userId = null, userName = null, lastfm = null, askLastfm = false, games = false) }
         store.queue.update { emptyList() }
         KeepAlive.sync(this)
     }

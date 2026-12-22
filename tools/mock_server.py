@@ -30,6 +30,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.endswith("/me/lastfm"):
             lastfm["enabled"] = data["enabled"]
             reply = {"lastfm": lastfm}
+        elif self.path.endswith("/presence/heartbeat"):
+            reply = {"ok": True, "interval": 30}
         elif self.command == "DELETE":
             now_playing = None
         elif self.path.endswith("/now-playing"):

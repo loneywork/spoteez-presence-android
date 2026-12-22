@@ -58,11 +58,12 @@ object Notices {
     fun cancelAsk(context: Context, pkg: String) =
         context.getSystemService(NotificationManager::class.java).cancel(pkg, ASK_ID)
 
-    fun keepAlive(context: Context, live: Live, paused: Boolean, problems: Set<Problem>): Notification {
+    fun keepAlive(context: Context, live: Live, paused: Boolean, problems: Set<Problem>, game: Game?): Notification {
         val now = live.now
         val (title, text) = when {
             Problem.BAD_TOKEN in problems -> R.string.stopped to context.getString(R.string.stopped_token)
             paused -> R.string.paused to null
+            now == null && game != null -> R.string.sending to game.name
             now == null -> R.string.nothing to null
             Problem.OFFLINE in problems || Problem.SERVER in problems -> R.string.waiting_net to describe(now)
             else -> R.string.sending to describe(now)

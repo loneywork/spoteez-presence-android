@@ -95,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -144,6 +145,12 @@ private const val CHANNEL = "https://t.me/spoteezy"
 private val card = RoundedCornerShape(12.dp)
 private val wide = Modifier.fillMaxWidth().heightIn(min = 48.dp)
 private const val FIRST_APPS = 5
+
+/** Some phones open the app's own page, the others only the list. */
+private fun Context.openUsageAccess() {
+    val own = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", packageName, null))
+    if (!open(own)) open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+}
 
 private fun Context.web(url: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
@@ -390,6 +397,15 @@ fun HomeScreen(
     val live by app.live.collectAsStateWithLifecycle()
     val problems by app.sender.problem.collectAsStateWithLifecycle()
     val browsers by app.browsers.collectAsStateWithLifecycle()
+    val game by app.games.game.collectAsStateWithLifecycle()
+    val lastGame by app.games.lastShown.collectAsStateWithLifecycle()
+    val gamesRefused by app.games.needsSubscription.collectAsStateWithLifecycle()
+    var usage by remember { mutableStateOf(GameWatcher.allowed(context)) }
+    LifecycleResumeEffect(Unit) {
+        usage = GameWatcher.allowed(context)
+        app.games.poke()
+        onPauseOrDispose { }
+    }
     val scope = rememberCoroutineScope()
     var leaving by rememberSaveable { mutableStateOf(false) }
     var all by rememberSaveable { mutableStateOf(false) }
@@ -414,7 +430,13 @@ fun HomeScreen(
                     Problem.SUBSCRIBE -> Notice(stringResource(R.string.problem_subscribe), Choice(R.string.open_channel) { context.web(CHANNEL) })
                 }
             }
-            item { NowCard(live, settings.paused, problems, app::setPaused, onListenerSettings) }
+            item { NowCard(live, game, lastGame.takeIf { settings.games }, settings.paused, problems, app::setPaused, onListenerSettings) }
+            if (settings.games && !usage) {
+                item { Notice(stringResource(R.string.games_access), Choice(R.string.open_settings) { context.openUsageAccess() }) }
+            }
+            if (settings.games && gamesRefused) {
+                item { Notice(stringResource(R.string.games_subscribe), Choice(R.string.open_channel) { context.web(CHANNEL) }) }
+            }
 
             val (new, known) = rows.partition { rules.mode(it.pkg) == null }
             items(new, key = { it.pkg }) { row ->
@@ -469,6 +491,17 @@ fun HomeScreen(
             item { OutlinedButton(onAdd, wide, border = edge()) { Text(stringResource(R.string.add_app)) } }
 
             item { Section(R.string.settings) }
+            item {
+                if (settings.token?.startsWith(DEVICE_TOKEN) == true) {
+                    SwitchRow(R.string.games, R.string.games_sub, settings.games) { on ->
+                        app.store.settings.update { it.copy(games = on) }
+                        KeepAlive.sync(context)
+                        if (on && !usage) context.openUsageAccess()
+                    }
+                } else {
+                    ActionRow(stringResource(R.string.games), stringResource(R.string.games_needs_pairing), onReplaceToken)
+                }
+            }
             settings.lastfm?.let { lastfm ->
                 item { LastfmRow(lastfm, onSignIn = { context.web("$BOT?start=lastfm") }) }
             }
@@ -515,7 +548,7 @@ private fun Section(title: Int, sub: Int? = null) = Column(Modifier.padding(top 
 }
 
 @Composable
-private fun NowCard(live: Live, paused: Boolean, problems: Set<Problem>, onPause: (Boolean) -> Unit, onListenerSettings: () -> Unit) {
+private fun NowCard(live: Live, game: Game?, lastGame: String?, paused: Boolean, problems: Set<Problem>, onPause: (Boolean) -> Unit, onListenerSettings: () -> Unit) {
     val context = LocalContext.current
     val now = live.now
     val silent = live.silent
@@ -527,7 +560,9 @@ private fun NowCard(live: Live, paused: Boolean, problems: Set<Problem>, onPause
         paused -> stringResource(R.string.paused) to stringResource(R.string.paused_sub)
         !live.connected -> stringResource(R.string.connecting_android) to stringResource(R.string.not_connected)
         now != null -> now.title to now.artist.takeIf { it != now.videoSource }
-        silent == null -> stringResource(R.string.nothing) to stringResource(R.string.nothing_sub)
+        game != null -> game.name to stringResource(R.string.playing_game)
+        silent == null -> stringResource(R.string.nothing) to
+            (lastGame?.let { stringResource(R.string.last_game, it) } ?: stringResource(R.string.nothing_sub))
         else -> stringResource(R.string.not_sending) to when (silent.why) {
             Silent.Why.NOT_CHOSEN -> stringResource(R.string.why_not_chosen, label(silent.pkg))
             Silent.Why.OFF -> stringResource(R.string.why_off, label(silent.pkg))
@@ -543,6 +578,7 @@ private fun NowCard(live: Live, paused: Boolean, problems: Set<Problem>, onPause
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (sub != null) Muted(sub)
+        if (game != null && now != null && !stopped && !paused) Muted(stringResource(R.string.playing_game_also, game.name))
         if (sending) {
             Text(
                 stringResource(if (now.videoSource != null) R.string.video_in else R.string.music_in, label(now.pkg)) +

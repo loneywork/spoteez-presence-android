@@ -122,4 +122,12 @@
     <string name="lastfm_sign_in">Войти в Last.fm</string>
     <string name="lastfm_again">Снова отправлять музыку в Last.fm? До отвязки телефона это было включено. Неотправленные треки ждут ответа.</string>
     <string name="lastfm_no">Не отправлять</string>
+    <string name="games">Показывать игры</string>
+    <string name="games_sub">Название открытой игры увидят в чатах. Нужен доступ к истории использования</string>
+    <string name="games_needs_pairing">Работает только при подключении кнопкой через Telegram. Нажмите, чтобы переподключить</string>
+    <string name="games_access">Чтобы видеть игры, включите SpoTEEZ Presence в «Доступе к истории использования». Из этой истории отправляется только название открытой игры.</string>
+    <string name="games_subscribe">Игры показываются после подписки на @spoteezy.</string>
+    <string name="playing_game">Вы в игре</string>
+    <string name="playing_game_also">В игре: %1$s</string>
+    <string name="last_game">Последняя игра: %1$s. Пока вы в ней, она видна в чатах</string>
 </resources>

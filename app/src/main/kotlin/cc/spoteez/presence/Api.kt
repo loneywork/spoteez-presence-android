@@ -45,6 +45,13 @@ data class LastfmReply(val lastfm: PhoneLastfm)
 data class ListensBody(val listens: List<ListenBody>)
 
 @Serializable
+data class GameBody(@SerialName("package") val pkg: String, val name: String)
+
+/** A null game is left out, which tells the server that nothing is being played. */
+@Serializable
+data class HeartbeatBody(val game: GameBody? = null, @SerialName("started_at") val startedAt: Long? = null)
+
+@Serializable
 data class ServerTrack(val artist: String? = null, val track: String? = null)
 
 @Serializable

@@ -25,6 +25,8 @@ data class Settings(
     /** Apps that have played something at least once. */
     val seen: Set<String> = emptySet(),
     val paused: Boolean = false,
+    /** Show which game is being played; needs the usage access. */
+    val games: Boolean = false,
     val musicHistory: Boolean = false,
     /** The bot passes this phone's music on to Last.fm; null until the server has told. */
     val lastfm: PhoneLastfm? = null,

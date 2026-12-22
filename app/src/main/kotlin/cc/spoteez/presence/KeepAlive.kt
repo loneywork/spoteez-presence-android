@@ -30,7 +30,7 @@ class KeepAlive : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val n = Notices.keepAlive(this, app.live.value, app.store.settings.value.paused, app.sender.problem.value)
+        val n = Notices.keepAlive(this, app.live.value, app.store.settings.value.paused, app.sender.problem.value, app.games.game.value)
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(Notices.KEEP_ALIVE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -58,9 +58,11 @@ class KeepAlive : Service() {
         }
         if (job == null) {
             job = app.scope.launch {
-                combine(app.live, app.store.settings.flow, app.sender.problem, ::Triple).collect { (live, s, problems) ->
+                combine(app.live, app.store.settings.flow, app.sender.problem, app.games.game) { live, s, problems, game ->
+                    Notices.keepAlive(this@KeepAlive, live, s.paused, problems, game)
+                }.collect {
                     getSystemService(android.app.NotificationManager::class.java)
-                        .notify(Notices.KEEP_ALIVE_ID, Notices.keepAlive(this@KeepAlive, live, s.paused, problems))
+                        .notify(Notices.KEEP_ALIVE_ID, it)
                 }
             }
         }
@@ -81,7 +83,8 @@ class KeepAlive : Service() {
             val s = context.app.store.settings.value
             // The system connects the listener a moment before it writes the access down.
             val access = context.app.live.value.connected || MediaListener.hasAccess(context)
-            return s.token != null && access && s.keepAlive
+            // Games are looked for on a timer, which needs the process to stay.
+            return s.token != null && access && (s.keepAlive || s.games)
         }
 
         fun sync(context: Context) {

@@ -122,4 +122,12 @@
     <string name="lastfm_sign_in">Sign in to Last.fm</string>
     <string name="lastfm_again">Send music to Last.fm again? It was on before the phone was disconnected. Unsent tracks are waiting for your answer.</string>
     <string name="lastfm_no">Don\'t send</string>
+    <string name="games">Show games</string>
+    <string name="games_sub">People in your chats see the name of the open game. Needs usage access</string>
+    <string name="games_needs_pairing">Works only when connected with the Telegram button. Tap to reconnect</string>
+    <string name="games_access">To see games, turn SpoTEEZ Presence on in “Usage access”. Only the name of the open game is sent from that history.</string>
+    <string name="games_subscribe">Games are shown once you subscribe to @spoteezy.</string>
+    <string name="playing_game">You are in a game</string>
+    <string name="playing_game_also">In game: %1$s</string>
+    <string name="last_game">Last game: %1$s. It shows in your chats while you play</string>
 </resources>

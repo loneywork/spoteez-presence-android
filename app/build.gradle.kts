@@ -14,8 +14,8 @@ android {
         applicationId = "cc.spoteez.presence"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.3.2"
+        versionCode = 8
+        versionName = "0.4.0"
         val api = providers.gradleProperty("apiUrl").getOrElse("https://api.spoteez.cc/api/v1")
         buildConfigField("String", "API_URL", "\"$api/me\"")
         buildConfigField("String", "PAIR_URL", "\"$api/presence\"")
