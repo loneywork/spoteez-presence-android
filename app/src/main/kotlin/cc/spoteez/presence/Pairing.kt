@@ -27,7 +27,18 @@ data class PairReply(
 data class PollBody(val code: String, val secret: String)
 
 @Serializable
-data class PollReply(val token: String? = null)
+data class PairedUser(
+    val id: Long? = null,
+    @SerialName("first_name") val firstName: String? = null,
+    val username: String? = null,
+)
+
+@Serializable
+data class PollReply(val token: String? = null, val user: PairedUser? = null)
+
+/** A code waiting for "yes" in Telegram; the system may well kill us while Telegram is open. */
+@Serializable
+data class PendingPair(val code: String, val secret: String, val url: String, val untilSec: Long, val interval: Long)
 
 sealed interface PairState {
     data object Idle : PairState
@@ -43,8 +54,9 @@ class Pairing(
     private val http: Http,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
-    private val clock: () -> Long,
-    private val onToken: suspend (String) -> Boolean,
+    private val wallSec: () -> Long,
+    private val pending: Saved<PendingPair?>,
+    private val onToken: (String, PairedUser?) -> Unit,
 ) {
     val state = MutableStateFlow<PairState>(PairState.Idle)
     private var job: Job? = null
@@ -56,32 +68,52 @@ class Pairing(
             val name = deviceName.trim().take(64).trim().ifEmpty { "Android" }
             val reply = post("/pair", json.encodeToString(PairBody(name, "android", version)))
             val pair = if (reply.ok) runCatching { json.decodeFromString<PairReply>(reply.body) }.getOrNull() else null
-            state.value = if (pair == null) PairState.Failed(why(reply)) else wait(pair)
+            if (pair == null) {
+                state.value = PairState.Failed(why(reply))
+            } else {
+                pending.update { PendingPair(pair.code, pair.secret, pair.url, wallSec() + pair.expiresIn, pair.interval) }
+                finish()
+            }
         }
+    }
+
+    /** After a restart: the person may have already confirmed. */
+    fun resume() {
+        if (pending.value != null) job = scope.launch { finish() }
     }
 
     fun cancel() {
         job?.cancel()
+        pending.update { null }
         state.value = PairState.Idle
     }
 
-    private suspend fun wait(pair: PairReply): PairState {
-        val until = clock() + pair.expiresIn * 1000
+    private suspend fun finish() {
+        val pair = pending.value ?: return
+        val end = wait(pair)
+        pending.update { null }
+        state.value = end
+    }
+
+    private suspend fun wait(pair: PendingPair): PairState {
         state.value = PairState.Waiting(pair.code, pair.url)
-        while (clock() < until) {
-            delay(pair.interval.coerceIn(1, 30) * 1000)
+        while (true) {
             val reply = post("/pair/poll", json.encodeToString(PollBody(pair.code, pair.secret)))
             state.value = PairState.Waiting(pair.code, pair.url, offline = reply.code == 0)
             when (reply.code) {
                 200 -> {
-                    val token = runCatching { json.decodeFromString<PollReply>(reply.body).token }.getOrNull()
-                    return if (token != null && onToken(token)) PairState.Idle else PairState.Failed(PairState.Why.SERVER)
+                    val body = runCatching { json.decodeFromString<PollReply>(reply.body) }.getOrNull()
+                    val token = body?.token ?: return PairState.Failed(PairState.Why.SERVER)
+                    // The token is given out once, so it is kept before anything else is asked.
+                    onToken(token, body.user)
+                    return PairState.Idle
                 }
                 403 -> return PairState.Failed(PairState.Why.REJECTED)
                 410 -> return PairState.Failed(PairState.Why.EXPIRED)
             }
+            if (wallSec() >= pair.untilSec) return PairState.Failed(PairState.Why.EXPIRED)
+            delay(pair.interval.coerceIn(1, 30) * 1000)
         }
-        return PairState.Failed(PairState.Why.EXPIRED)
     }
 
     private fun why(reply: Reply) = when {

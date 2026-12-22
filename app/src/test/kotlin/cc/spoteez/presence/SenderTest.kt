@@ -50,6 +50,7 @@ class SenderTest {
         assertTrue(calls[0].body!!.contains("\"video_source\":\"YOUTUBE\""))
         assertFalse(calls[0].body!!.contains("duration_sec"))
         assertFalse(calls[2].body!!.contains("video_source"))
+        assertFalse(calls.any { it.body!!.contains("lastfm") })
         assertTrue(queue.value.isEmpty())
     }
 
@@ -275,9 +276,36 @@ class SenderTest {
         calls.clear()
         answer = { Reply(200, """{"now_playing":{"artist":"Кино","track":"Кукушка"}}""") }
         token = "stu_other"
-        s.reconnect("stu_x", sameAccount = false)
+        s.reconnect("stu_x")
         runCurrent()
         assertEquals(setOf("GET", "DELETE", "POST"), calls.map { it.method }.toSet())
         assertEquals(listOf(Delivered("Кино", "Кукушка")), delivered.value)
+    }
+
+    @Test fun lastfmFollowsTheSwitchAndTheApp() = runTest {
+        rules = Rules(modes = mapOf("sp" to AppMode.MUSIC, "ytm" to AppMode.MUSIC, "yt" to AppMode.VIDEO), lastfm = true, noLastfm = setOf("sp"))
+        val other = Track("ytm", "Кино", "Звезда", durationMs = 200_000, source = "music.youtube.com")
+        val s = sender()
+        s.post(Action.NowPlaying(other, 0))
+        s.post(listen(other))
+        s.post(listen(song, at = 9_999_000))
+        s.post(listen(video, at = 9_998_000))
+        runCurrent()
+        assertTrue(calls.single { it.path == "/now-playing" }.body!!.contains("\"app\":\"music.youtube.com\",\"lastfm\":true"))
+        val music = calls.single { it.path == "/listens" }.body!!
+        assertTrue(music.contains("Звезда") && music.contains("\"lastfm\":true"))
+        assertFalse("not for history and not for Last.fm", music.contains("Кукушка"))
+        assertFalse(calls.single { it.path == "/video/listens" }.body!!.contains("lastfm"))
+    }
+
+    @Test fun unlinkingAPhoneLeavesTheStatusToTheServer() = runTest {
+        val s = sender(token = "spd_x")
+        s.post(Action.NowPlaying(song, 0))
+        runCurrent()
+        calls.clear()
+        s.disconnect("spd_x")
+        runCurrent()
+        assertTrue(calls.isEmpty())
+        assertTrue(delivered.value.isEmpty())
     }
 }

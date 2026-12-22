@@ -102,7 +102,7 @@ class Sender(
                 // Written down first: if the reply is lost, the status may still be there.
                 delivered.update { (it - shown(s.action.track) + shown(s.action.track)).takeLast(ATTEMPTS) }
                 val path = if (s.action.track.videoSource != null) "/video/now-playing" else "/now-playing"
-                call("POST", path, token, json.encodeToString(nowPlaying(s.action, clock() - s.at)))
+                call("POST", path, token, json.encodeToString(nowPlaying(s.action, clock() - s.at, rules())))
             }
             is Status.Clear -> clear(token, delivered.value + listOfNotNull(s.track?.let(::shown)))
         }
@@ -127,16 +127,16 @@ class Sender(
         return if (me.ok && now != null && ours.any { isOurs(now, it) }) call("DELETE", "/now-playing", token, null) else me
     }
 
-    /** A new token: another account has not heard about what is playing, and the old one should forget it. */
-    fun reconnect(oldToken: String?, sameAccount: Boolean) {
-        if (oldToken != null && !sameAccount) takeDown(oldToken)
+    /** A new token has a status of its own on the server, so the one put up with the old token must go. */
+    fun reconnect(oldToken: String?) {
+        if (oldToken != null) takeDown(oldToken)
         status = status ?: playing
         wake.trySend(Unit)
     }
 
-    /** Forgets everything; the status is taken down with the token that put it up. */
+    /** Forgets everything. Unlinking a phone takes its status down on the server, a pasted token does it here. */
     fun disconnect(token: String) {
-        takeDown(token)
+        if (token.startsWith(DEVICE_TOKEN)) delivered.update { emptyList() } else takeDown(token)
         status = null
         playing = null
         problems.value = emptySet()
@@ -160,7 +160,7 @@ class Sender(
                 return true
             }
             val path = if (video) "/video/listens" else "/listens"
-            val reply = call("POST", path, token, json.encodeToString(ListensBody(batch.map { it.listen })))
+            val reply = call("POST", path, token, json.encodeToString(ListensBody(batch.map { it.listen.copy(lastfm = !video && rules.toLastfm(it.pkg)) })))
             note(reply)
             if (reply.temporary) return false
             // Keep the listens: they can be sent once the person fixes the token or Last.fm access.
@@ -200,12 +200,15 @@ class Sender(
         fun backoff(failures: Int): Long = min(5_000L shl min(failures - 1, 7), 600_000L)
 
         /** [late] is how long the status has been waiting to be sent. */
-        fun nowPlaying(a: Action.NowPlaying, late: Long): NowPlayingBody {
+        fun nowPlaying(a: Action.NowPlaying, late: Long, rules: Rules = Rules()): NowPlayingBody {
             val t = a.track
             // Videos live on the server's own 5-minute lease; we renew it while they play.
             val duration = t.durationMs?.div(1000)?.takeIf { t.videoSource == null && it in 1..MAX_SEC }
             val position = a.positionMs?.takeIf { duration != null }?.let { ((it + late) / 1000).coerceIn(0, duration!!) }
-            return NowPlayingBody(t.artist, t.title, t.album, t.cover, t.videoSource, duration?.toInt(), position?.toInt())
+            return NowPlayingBody(
+                t.artist, t.title, t.album, t.cover, t.videoSource, duration?.toInt(), position?.toInt(), t.source,
+                lastfm = t.videoSource == null && rules.toLastfm(t.pkg),
+            )
         }
 
         fun shown(t: Track) = Delivered(t.artist, t.title, t.videoSource)
@@ -215,6 +218,6 @@ class Sender(
             (now.track == ours.title || ours.videoSource == "TWITCH" || ours.videoSource == "KINOPUB")
 
         fun listen(a: Action.Listen) =
-            ListenBody(a.track.artist, a.track.title, a.playedAtSec, a.track.album, a.track.cover, a.track.videoSource)
+            ListenBody(a.track.artist, a.track.title, a.playedAtSec, a.track.album, a.track.cover, a.track.videoSource, a.track.source)
     }
 }

@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 now_playing = None
 polls = []
+lastfm = {"connected": True, "enabled": False}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -25,7 +26,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.headers.get("Authorization") not in ("Bearer stu_test", "Bearer spd_test"):
             code, reply = 401, {"error": "unauthorized"}
         elif self.command == "GET":
-            reply = {"user_id": 1, "subscribed": True, "now_playing": now_playing}
+            reply = {"user_id": 1, "first_name": "Вася", "subscribed": True, "now_playing": now_playing, "lastfm": lastfm}
+        elif self.path.endswith("/me/lastfm"):
+            lastfm["enabled"] = data["enabled"]
+            reply = {"lastfm": lastfm}
         elif self.command == "DELETE":
             now_playing = None
         elif self.path.endswith("/now-playing"):

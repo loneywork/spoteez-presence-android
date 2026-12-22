@@ -6,25 +6,32 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.builtins.nullable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PairingTest {
     private val calls = ArrayList<Pair<String, String?>>()
     private val tokens = ArrayList<String>()
+    private val names = ArrayList<String?>()
     private var poll = Reply(202, """{"status":"pending"}""")
     private var pair = Reply(200, """{"code":"ABCDEFGH","secret":"s","url":"https://t.me/x","expires_in":600,"interval":2}""")
 
-    private fun TestScope.pairing() = Pairing(
+    private val file = File.createTempFile("pair", "")
+    private fun saved() = Saved(file, PendingPair.serializer().nullable, null)
+    private lateinit var pending: Saved<PendingPair?>
+
+    private fun TestScope.pairing(store: Saved<PendingPair?> = saved()) = Pairing(
         { _, path, token, body ->
             assertEquals(null, token)
             calls += path to body
             if (path == "/pair") pair else poll
         },
-        backgroundScope, StandardTestDispatcher(testScheduler), { testScheduler.currentTime },
-    ) { tokens += it; true }
+        backgroundScope, StandardTestDispatcher(testScheduler), { testScheduler.currentTime / 1000 }, store.also { pending = it },
+    ) { token, user -> tokens += token; user?.let { names += it.firstName } }
 
     @Test fun confirmedInTelegram() = runTest {
         val p = pairing()
@@ -32,9 +39,11 @@ class PairingTest {
         advanceTimeBy(5_000)
         assertEquals("""{"device_name":"Galaxy S25 Ultra","os":"android","app_version":"0.2.0"}""", calls[0].second)
         assertEquals(PairState.Waiting("ABCDEFGH", "https://t.me/x"), p.state.value)
-        poll = Reply(200, """{"status":"approved","token":"spd_1"}""")
+        poll = Reply(200, """{"status":"approved","token":"spd_1","user":{"id":7,"first_name":"Вася","username":"v"}}""")
         advanceTimeBy(3_000)
         assertEquals(listOf("spd_1"), tokens)
+        assertEquals(listOf<String?>("Вася"), names)
+        assertEquals(null, pending.value)
         assertEquals(PairState.Idle, p.state.value)
     }
 
@@ -84,5 +93,28 @@ class PairingTest {
         advanceTimeBy(60_000)
         assertEquals(before, calls.size)
         assertEquals(PairState.Idle, p.state.value)
+    }
+
+    @Test fun theProcessDiedWhileTelegramWasOpen() = runTest {
+        val first = pairing()
+        first.start("x", "1")
+        advanceTimeBy(3_000)
+        poll = Reply(200, """{"token":"spd_1"}""")
+        // Another process reads the same file and picks up where the first one stopped.
+        val second = pairing(saved())
+        second.resume()
+        runCurrent()
+        assertEquals("spd_1", tokens.first())
+        assertEquals(1, calls.count { it.first == "/pair" })
+    }
+
+    @Test fun anOldCodeIsCheckedOnceAndForgotten() = runTest {
+        saved().update { PendingPair("A", "s", "u", untilSec = -1, interval = 2) }
+        val p = pairing()
+        p.resume()
+        runCurrent()
+        assertEquals(listOf("/pair/poll"), calls.map { it.first })
+        assertEquals(PairState.Failed(PairState.Why.EXPIRED), p.state.value)
+        assertEquals(null, pending.value)
     }
 }

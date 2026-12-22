@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
@@ -17,6 +18,7 @@ import java.nio.file.StandardCopyOption
 data class Settings(
     val token: String? = null,
     val userId: Long? = null,
+    val userName: String? = null,
     val modes: Map<String, AppMode> = emptyMap(),
     /** Apps that have already been asked about, answered or not. */
     val asked: Set<String> = emptySet(),
@@ -24,11 +26,17 @@ data class Settings(
     val seen: Set<String> = emptySet(),
     val paused: Boolean = false,
     val musicHistory: Boolean = false,
+    /** The bot passes this phone's music on to Last.fm; null until the server has told. */
+    val lastfm: PhoneLastfm? = null,
+    /** Apps whose music is not for Last.fm. */
+    val noLastfm: Set<String> = Apps.scrobblesItself,
     val askedForNotices: Boolean = false,
     val sleepHintDone: Boolean = false,
     val keepAlive: Boolean = true,
 ) {
-    fun rules(browsers: Set<String>) = Rules(modes, asked, paused || token == null, musicHistory, browsers)
+    fun rules(browsers: Set<String>) = Rules(
+        modes, asked, paused || token == null, musicHistory, browsers, lastfm?.enabled == true, noLastfm,
+    )
 }
 
 @Serializable
@@ -38,8 +46,8 @@ data class QueuedListen(val listen: ListenBody, val pkg: String) {
     /** The person may have changed their mind since the listen was queued. */
     fun allowed(rules: Rules) = when (rules.mode(pkg)) {
         AppMode.VIDEO -> video
-        AppMode.MUSIC -> !video && rules.musicHistory
-        AppMode.BROWSER -> video || rules.musicHistory
+        AppMode.MUSIC -> !video && rules.keepsMusic(pkg)
+        AppMode.BROWSER -> video || rules.keepsMusic(pkg)
         AppMode.OFF, null -> false
     }
 }
@@ -91,6 +99,9 @@ class Store(context: Context) {
     val counted = Saved(
         File(dir, "counted.json"), kotlinx.serialization.builtins.ListSerializer(Counted.serializer()), emptyList(),
     )
+    val pairing = Saved(File(dir, "pairing.json"), PendingPair.serializer().nullable, null)
+    /** Tokens of accounts this phone has left while offline; the bot still has to be told. */
+    val leaving = Saved(File(dir, "leaving.json"), kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.serializer<String>()), emptyList())
     val delivered = Saved(
         File(dir, "status.json"), kotlinx.serialization.builtins.ListSerializer(Delivered.serializer()), emptyList(),
     )

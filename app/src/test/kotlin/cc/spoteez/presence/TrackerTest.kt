@@ -575,4 +575,22 @@ class TrackerTest {
         assertNull(why(video()))
         assertNull(why(vlc.copy(play = Play.PAUSED)))
     }
+
+    @Test fun musicIsKeptForLastfmOnlyFromChosenApps() {
+        rules = Rules(lastfm = true, noLastfm = setOf(SPOTIFY))
+        set(song())
+        run(150_000)
+        assertTrue(take().none { it is Action.Listen })
+        set(song("Звезда", pkg = YTM))
+        run(150_000)
+        assertEquals("Звезда", take().filterIsInstance<Action.Listen>().single().track.title)
+    }
+
+    @Test fun theSourceIsTheSiteInABrowser() {
+        assertEquals("music.youtube.com", Apps.source(CHROME, "https://music.youtube.com", Apps.browsers))
+        assertEquals("youtube.com", Apps.source(CHROME, "m.youtube.com", Apps.browsers))
+        assertEquals(CHROME, Apps.source(CHROME, "example.com", Apps.browsers))
+        assertEquals(CHROME, Apps.source(CHROME, null, Apps.browsers))
+        assertEquals(YTM, Apps.source(YTM, "youtube.com", Apps.browsers))
+    }
 }

@@ -78,6 +78,9 @@ object Apps {
 
     private val silent = setOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.instagram.android")
 
+    /** Spotify scrobbles to Last.fm on its own when linked there. */
+    val scrobblesItself = setOf("com.spotify.music")
+
     val known: Set<String> = music + videoSources.keys + browsers
 
     /** null means "ask the user". Browsers are asked about as well. */
@@ -125,11 +128,19 @@ object Apps {
         data class Video(val source: String) : Site
     }
 
+    /** What the server counts listens by: the app, or the site for a browser. */
+    fun source(pkg: String, domain: String?, browsers: Set<String>): String {
+        if (pkg !in browsers) return pkg
+        val host = host(domain) ?: return pkg
+        return (musicSites + videoSites.map { it.first }).filter { host == it || host.endsWith(".$it") }.maxByOrNull { it.length } ?: pkg
+    }
+
+    private fun host(domain: String?): String? = domain?.trim()?.lowercase()
+        ?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':')
+
     /** Which kind of player the browser tab is; null for sites we do not know, and those are never sent. */
     fun site(domain: String?): Site? {
-        val host = domain?.trim()?.lowercase()
-            ?.removePrefix("https://")?.removePrefix("http://")
-            ?.substringBefore('/')?.substringBefore(':') ?: return null
+        val host = host(domain) ?: return null
         fun on(name: String) = host == name || host.endsWith(".$name")
         if (musicSites.any(::on)) return Site.Music
         return videoSites.firstOrNull { on(it.first) }?.let { Site.Video(it.second) }

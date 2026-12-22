@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -87,6 +88,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -224,6 +227,7 @@ fun ConnectScreen(replacing: Boolean = false, onDone: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pairingStartedHere by rememberSaveable { mutableStateOf(false) }
 
     fun connect(text: String) {
         if (busy) return
@@ -240,7 +244,7 @@ fun ConnectScreen(replacing: Boolean = false, onDone: () -> Unit = {}) {
             busy = false
             when {
                 me != null -> {
-                    app.connect(value, me)
+                    app.connect(value, me.userId, me.firstName ?: me.username)
                     onDone()
                 }
                 reply.code == 401 -> error = R.string.error_token
@@ -252,7 +256,15 @@ fun ConnectScreen(replacing: Boolean = false, onDone: () -> Unit = {}) {
 
     val pairing by app.pairing.state.collectAsStateWithLifecycle()
     val waiting = pairing as? PairState.Waiting
-    LaunchedEffect(waiting?.url) { waiting?.let { context.web(it.url) } }
+    // Once per code: a turned screen must not throw the person back into Telegram.
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(waiting?.code) {
+        if (waiting != null && opened != waiting.code) {
+            val first = pairingStartedHere
+            opened = waiting.code
+            if (first) context.web(waiting.url)
+        }
+    }
     if (waiting != null) {
         WaitingScreen(waiting)
         return
@@ -268,6 +280,7 @@ fun ConnectScreen(replacing: Boolean = false, onDone: () -> Unit = {}) {
         Button(
             {
                 error = null
+                pairingStartedHere = true
                 app.pairing.start(context.deviceName(), BuildConfig.VERSION_NAME)
             },
             wide, enabled = !starting && !busy,
@@ -436,6 +449,8 @@ fun HomeScreen(
                 AppItem(
                     row, rules.mode(row.pkg), Apps.choices(row.pkg, browsers),
                     onReset = if (row.pkg in settings.modes) ({ app.forget(row.pkg) }) else null,
+                    lastfm = rules.toLastfm(row.pkg).takeIf { rules.lastfm && rules.mode(row.pkg) in setOf(AppMode.MUSIC, AppMode.BROWSER) },
+                    onLastfm = { app.setLastfmFor(row.pkg, it) },
                 ) { choose(row.pkg, it) }
             }
             if (!all && ordered.size > FIRST_APPS) {
@@ -444,6 +459,9 @@ fun HomeScreen(
             item { OutlinedButton(onAdd, wide, border = edge()) { Text(stringResource(R.string.add_app)) } }
 
             item { Section(R.string.settings) }
+            settings.lastfm?.let { lastfm ->
+                item { LastfmRow(lastfm, onSignIn = { context.web("$BOT?start=settings") }) }
+            }
             item {
                 SwitchRow(R.string.music_history, R.string.music_history_sub, settings.musicHistory) { on ->
                     app.store.settings.update { it.copy(musicHistory = on) }
@@ -457,7 +475,7 @@ fun HomeScreen(
             if (!canNotify && settings.askedForNotices) {
                 item { ActionRow(stringResource(R.string.notices_off), stringResource(R.string.notices_off_sub), onNoticeSettings) }
             }
-            item { ActionRow(stringResource(R.string.disconnect), null, { leaving = true }, MaterialTheme.colorScheme.error) }
+            item { ActionRow(stringResource(R.string.disconnect), settings.userName?.let { stringResource(R.string.account, it) }, { leaving = true }, MaterialTheme.colorScheme.error) }
         }
     }
 
@@ -549,6 +567,29 @@ private fun SwitchRow(title: Int, sub: Int, on: Boolean, onChange: (Boolean) -> 
 }
 
 @Composable
+private fun LastfmRow(lastfm: PhoneLastfm, onSignIn: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.app
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<Int?>(null) }
+    val pano = remember { runCatching { context.packageManager.getApplicationInfo("com.arn.scrobble", 0) }.isSuccess }
+    if (!lastfm.connected) {
+        ActionRow(stringResource(R.string.lastfm), stringResource(R.string.lastfm_not_linked), onSignIn)
+        return
+    }
+    Column {
+        SwitchRow(R.string.lastfm, R.string.lastfm_sub, lastfm.enabled) { on -> scope.launch { error = app.setLastfm(on) } }
+        if (lastfm.enabled && pano) Notice(stringResource(R.string.lastfm_pano))
+        error?.let {
+            Text(
+                stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ActionRow(title: String, sub: String?, onClick: () -> Unit, color: Color = Color.Unspecified) = Column(
     Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
     verticalArrangement = Arrangement.Center,
@@ -558,7 +599,10 @@ private fun ActionRow(title: String, sub: String?, onClick: () -> Unit, color: C
 }
 
 @Composable
-private fun AppItem(row: AppRow, mode: AppMode?, choices: List<AppMode>, onReset: (() -> Unit)? = null, onMode: (AppMode) -> Unit) {
+private fun AppItem(
+    row: AppRow, mode: AppMode?, choices: List<AppMode>, onReset: (() -> Unit)? = null,
+    lastfm: Boolean? = null, onLastfm: (Boolean) -> Unit = {}, onMode: (AppMode) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -571,7 +615,7 @@ private fun AppItem(row: AppRow, mode: AppMode?, choices: List<AppMode>, onReset
             if (icon != null) Image(icon, null, Modifier.size(36.dp)) else Spacer(Modifier.size(36.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Muted(stringResource(modeName(mode)))
+                Muted(stringResource(modeName(mode)) + if (lastfm == true) " · Last.fm" else "")
             }
             Icon(painterResource(R.drawable.ic_expand), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -585,6 +629,18 @@ private fun AppItem(row: AppRow, mode: AppMode?, choices: List<AppMode>, onReset
                     },
                     Modifier.semantics { selected = it == mode },
                     leadingIcon = { RadioButton(it == mode, onClick = null) },
+                )
+            }
+            if (lastfm != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                DropdownMenuItem(
+                    { Text(stringResource(R.string.lastfm_app)) },
+                    {
+                        open = false
+                        onLastfm(!lastfm)
+                    },
+                    Modifier.semantics { toggleableState = if (lastfm) ToggleableState.On else ToggleableState.Off },
+                    leadingIcon = { Checkbox(lastfm, onCheckedChange = null) },
                 )
             }
             if (onReset != null) {

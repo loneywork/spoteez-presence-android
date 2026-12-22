@@ -59,7 +59,7 @@ private fun Root() {
     }
     LaunchedEffect(resumes, settings.token) {
         app.findBrowsers()
-        settings.token?.let { app.sender.check(it) }
+        app.refresh()
     }
     LaunchedEffect(resumes, access, settings.token, settings.keepAlive) {
         KeepAlive.sync(context)

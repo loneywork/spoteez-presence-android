@@ -69,7 +69,7 @@
     <string name="as_video">Как видео</string>
     <string name="send">Отправлять</string>
     <string name="settings">Настройки</string>
-    <string name="music_history">Сохранять прослушанную музыку</string>
+    <string name="music_history">Сохранять музыку в истории бота</string>
     <string name="music_history_sub">Не включайте, если плеер уже пишет в Last.fm: будут повторы. Статус «сейчас» работает и без этого.</string>
     <string name="keep_alive">Не останавливать в фоне</string>
     <string name="keep_alive_sub">Показывает постоянное тихое уведомление</string>
@@ -87,7 +87,7 @@
     <string name="problem_server">Сервер не отвечает. Попробуем ещё раз сами.</string>
     <string name="problem_token">Телефон отвязан от бота. Подключите его к тому же аккаунту, и история не пропадёт.</string>
     <string name="replace_token">Подключить заново</string>
-    <string name="problem_lastfm">У бота нет доступа к Last.fm, музыка ждёт. Откройте в боте /scrobble_mode.</string>
+    <string name="problem_lastfm">Last.fm больше не принимает музыку от бота. Подключите его заново в боте: /settings. Музыка пока ждёт на телефоне.</string>
     <string name="open_bot">Открыть бота</string>
     <string name="problem_subscribe">Статус отправляется, но история ждёт подписки на @spoteezy.</string>
     <string name="open_channel">Открыть канал</string>
@@ -114,4 +114,10 @@
     <string name="pairing_waiting">Ждём подтверждения…</string>
     <string name="pairing_offline">Нет связи с сервером, пробуем ещё…</string>
     <string name="pairing_reopen">Открыть Telegram ещё раз</string>
+    <string name="lastfm">Отправлять музыку в Last.fm</string>
+    <string name="lastfm_sub">Это делает бот. Видео туда не уходят. Приложения можно выбрать в списке выше</string>
+    <string name="lastfm_not_linked">Сначала подключите Last.fm в боте: /settings</string>
+    <string name="lastfm_app">Отправлять в Last.fm</string>
+    <string name="lastfm_pano">На телефоне есть Pano Scrobbler. Если он тоже пишет в Last.fm, треки повторятся: выключите там эти приложения.</string>
+    <string name="account">Аккаунт: %1$s</string>
 </resources>

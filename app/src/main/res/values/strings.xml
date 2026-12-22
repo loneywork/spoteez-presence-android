@@ -69,7 +69,7 @@
     <string name="as_video">As video</string>
     <string name="send">Send</string>
     <string name="settings">Settings</string>
-    <string name="music_history">Save the music I play</string>
+    <string name="music_history">Save music in the bot\'s history</string>
     <string name="music_history_sub">Keep this off if your player already scrobbles to Last.fm, or you\'ll get duplicates. Your current status works either way.</string>
     <string name="keep_alive">Keep running in the background</string>
     <string name="keep_alive_sub">Shows a permanent silent notification</string>
@@ -87,7 +87,7 @@
     <string name="problem_server">The server isn\'t answering. We\'ll keep trying.</string>
     <string name="problem_token">This phone was disconnected from the bot. Reconnect it to the same account to keep your history.</string>
     <string name="replace_token">Reconnect</string>
-    <string name="problem_lastfm">The bot has no access to Last.fm, so music is waiting. Open /scrobble_mode in the bot.</string>
+    <string name="problem_lastfm">Last.fm no longer accepts music from the bot. Link it again in the bot: /settings. Your music is waiting on this phone.</string>
     <string name="open_bot">Open the bot</string>
     <string name="problem_subscribe">Your status is sent, but history is waiting for you to join @spoteezy.</string>
     <string name="open_channel">Open the channel</string>
@@ -114,4 +114,10 @@
     <string name="pairing_waiting">Waiting for confirmation…</string>
     <string name="pairing_offline">Can\'t reach the server, trying again…</string>
     <string name="pairing_reopen">Open Telegram again</string>
+    <string name="lastfm">Send music to Last.fm</string>
+    <string name="lastfm_sub">The bot does it. Videos never go there. Choose apps in the list above</string>
+    <string name="lastfm_not_linked">Link Last.fm in the bot first: /settings</string>
+    <string name="lastfm_app">Send to Last.fm</string>
+    <string name="lastfm_pano">Pano Scrobbler is on this phone. If it scrobbles too, tracks will repeat: turn these apps off there.</string>
+    <string name="account">Account: %1$s</string>
 </resources>

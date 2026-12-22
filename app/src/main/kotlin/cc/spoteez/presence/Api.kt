@@ -15,6 +15,8 @@ data class NowPlayingBody(
     @SerialName("video_source") val videoSource: String? = null,
     @SerialName("duration_sec") val durationSec: Int? = null,
     @SerialName("position_sec") val positionSec: Int? = null,
+    val app: String? = null,
+    val lastfm: Boolean = false,
 )
 
 @Serializable
@@ -25,7 +27,18 @@ data class ListenBody(
     val album: String? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("video_source") val videoSource: String? = null,
+    val app: String? = null,
+    val lastfm: Boolean = false,
 )
+
+@Serializable
+data class PhoneLastfm(val connected: Boolean = false, val enabled: Boolean = false)
+
+@Serializable
+data class LastfmBody(val enabled: Boolean)
+
+@Serializable
+data class LastfmReply(val lastfm: PhoneLastfm)
 
 @Serializable
 data class ListensBody(val listens: List<ListenBody>)
@@ -36,6 +49,9 @@ data class ServerTrack(val artist: String? = null, val track: String? = null)
 @Serializable
 data class Me(
     @SerialName("user_id") val userId: Long? = null,
+    @SerialName("first_name") val firstName: String? = null,
+    val username: String? = null,
+    val lastfm: PhoneLastfm? = null,
     val subscribed: Boolean = true,
     @SerialName("now_playing") val nowPlaying: ServerTrack? = null,
 )
