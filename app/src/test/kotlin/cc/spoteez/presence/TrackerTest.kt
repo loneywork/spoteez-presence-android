@@ -11,7 +11,7 @@ private const val SPOTIFY = "com.spotify.music"
 private const val CHROME = "com.android.chrome"
 
 class TrackerTest {
-    private val tracker = Tracker()
+    private var tracker = Tracker()
     private var now = 1_000_000L
     private var rules = Rules()
     private var sessions = emptyList<Session>()
@@ -116,10 +116,11 @@ class TrackerTest {
         set(song())
         run(150_000)
         assertTrue(take().none { it is Action.Listen })
+        // Turned on in the middle of a song: that song counts as well.
         rules = Rules(musicHistory = true)
         set(song("Группа крови"))
         run(150_000)
-        assertEquals(1, take().count { it is Action.Listen })
+        assertEquals(listOf("Кукушка", "Группа крови"), take().filterIsInstance<Action.Listen>().map { it.track.title })
     }
 
     @Test fun musicStartIsBackdatedByPosition() {
@@ -317,6 +318,145 @@ class TrackerTest {
         assertNull(t.cover)
         assertNull(t.durationMs)
         assertEquals(256, Tracker.resolve(song("я".repeat(400)), rules)!!.title.length)
+    }
+
+    @Test fun aDetourNeitherRepeatsNorLosesAListen() {
+        val long = video(duration = 3_600_000).copy(positionMs = null)
+        set(long)
+        run(300_000)
+        set(song())
+        run(10_000)
+        set(long)
+        run(600_000)
+        assertEquals(1, take().count { it is Action.Listen })
+
+        val other = video("Другой", duration = 3_600_000)
+        set(other)
+        run(230_000)
+        set(song())
+        run(5_000)
+        set(other.copy(positionMs = 230_000))
+        run(12_000)
+        assertEquals(1, take().count { it is Action.Listen })
+    }
+
+    @Test fun aVideoPausedForAnHourIsNotCountedAgain() {
+        set(video(duration = 3_600_000))
+        run(300_000)
+        set(sessions[0].copy(play = Play.PAUSED))
+        run(3_600_000)
+        set(sessions[0].copy(play = Play.PLAYING))
+        run(600_000)
+        assertEquals(1, take().count { it is Action.Listen })
+    }
+
+    @Test fun anAdJumpingToZeroDoesNotRepeatTheVideo() {
+        set(video(duration = 3_600_000))
+        run(400_000)
+        set(sessions[0].copy(positionMs = 0))
+        run(15_000)
+        set(sessions[0].copy(positionMs = 400_000))
+        run(600_000)
+        assertEquals(1, take().count { it is Action.Listen })
+    }
+
+    @Test fun aStalledPlayerYieldsToARealOne() {
+        set(song())
+        run(5_000)
+        take()
+        set(sessions[0], video(play = Play.BUFFERING))
+        run(20_000)
+        assertTrue(take().isEmpty())
+        assertEquals(SPOTIFY, tracker.nowPlaying?.pkg)
+    }
+
+    @Test fun aHiccupDoesNotSwitchPlayers() {
+        set(song())
+        run(5_000)
+        set(sessions[0], video())
+        run(5_000)
+        take()
+        set(sessions[0], sessions[1].copy(play = Play.BUFFERING))
+        run(3_000)
+        set(sessions[0], sessions[1].copy(play = Play.PLAYING))
+        run(5_000)
+        assertTrue(take().isEmpty())
+    }
+
+    @Test fun seekThroughBufferingResendsPosition() {
+        set(song())
+        run(150_000)
+        take()
+        set(song(pos = 10_000, play = Play.BUFFERING))
+        run(1_000)
+        set(song(pos = 10_000))
+        assertEquals(10_000L, (take().single() as Action.NowPlaying).positionMs)
+    }
+
+    @Test fun listenIsReportedEvenIfTheTimerWasLate() {
+        set(video(duration = 200_000))
+        run(3_000)
+        now += 110_000
+        set(video("Следующий"))
+        assertEquals("Обзор: новый телефон", take().filterIsInstance<Action.Listen>().single().track.title)
+    }
+
+    @Test fun titleArrivingBeforePositionDoesNotShiftTheStart() {
+        rules = Rules(musicHistory = true)
+        set(song(pos = 190_000))
+        now += 500
+        set(song(pos = 0))
+        run(110_000)
+        assertTrue(take().filterIsInstance<Action.Listen>().single().playedAtSec in 1_000L..1_001L)
+    }
+
+    @Test fun aCountedVideoIsRememberedAfterTheProcessDied() {
+        set(video(duration = 3_600_000))
+        run(300_000)
+        assertEquals(1, take().count { it is Action.Listen })
+        tracker = Tracker(tracker.counted)
+        run(600_000)
+        assertTrue(take().none { it is Action.Listen })
+    }
+
+    @Test fun aLiveStreamGrowingLongerIsNotResent() {
+        set(video(duration = 1_000_000))
+        run(3_000)
+        repeat(20) {
+            set(video(duration = 1_000_000L + it * 1_000))
+            run(1_000)
+        }
+        assertEquals(1, take().count { it is Action.NowPlaying })
+    }
+
+    @Test fun aShortSongOnRepeatIsCounted() {
+        rules = Rules(musicHistory = true)
+        val jingle = song().copy(durationMs = 40_000)
+        repeat(3) {
+            set(jingle)
+            run(39_900)
+        }
+        assertEquals(3, take().count { it is Action.Listen })
+    }
+
+    @Test fun fastPlaybackCountsWhatWasWatched() {
+        set(video(duration = 200_000).copy(speed = 2.5f))
+        run(45_000)
+        assertEquals(1, take().count { it is Action.Listen })
+    }
+
+    @Test fun aFrozenPausedPlayerAddsNothing() {
+        set(video(duration = 3_600_000))
+        run(60_000)
+        val pausedAt = now + 1_000
+        now += 3_600_000
+        set(sessions[0].copy(play = Play.PAUSED, changedAt = pausedAt))
+        run(10_000)
+        set(sessions[0].copy(play = Play.PLAYING))
+        run(170_000)
+        assertTrue(take().none { it is Action.Listen })
+        run(20_000)
+        assertEquals(1, take().count { it is Action.Listen })
     }
 
     @Test fun aFrozenProcessDoesNotCountTheWholeGap() {

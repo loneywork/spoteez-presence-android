@@ -11,6 +11,7 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -25,7 +26,7 @@ class MediaListener : NotificationListenerService() {
     private class Watched(val id: String, val controller: MediaController, val callback: MediaController.Callback)
 
     private val handler = Handler(Looper.getMainLooper())
-    private val tracker = Tracker()
+    private val tracker get() = app.tracker
     private val evaluate = Runnable { evaluate() }
     private var watched = LinkedHashMap<MediaSession.Token, Watched>()
     private val domains = HashMap<MediaSession.Token, String>()
@@ -34,19 +35,29 @@ class MediaListener : NotificationListenerService() {
 
     private val component by lazy { ComponentName(this, MediaListener::class.java) }
     private val manager by lazy { getSystemService(MediaSessionManager::class.java) }
+    private val wakeLock by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "spoteez:status")
+            .apply { setReferenceCounted(false) }
+    }
     private val onSessions = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty()) }
 
     override fun onListenerConnected() {
         manager.removeOnActiveSessionsChangedListener(onSessions)
-        manager.addOnActiveSessionsChangedListener(onSessions, component, handler)
+        val sessions = try {
+            manager.addOnActiveSessionsChangedListener(onSessions, component, handler)
+            manager.getActiveSessions(component)
+        } catch (e: SecurityException) {
+            // Access was taken away while we were being connected.
+            return
+        }
         app.live.value = Live(connected = true)
-        watch(manager.getActiveSessions(component))
+        watch(sessions)
         rulesJob?.cancel()
         rulesJob = app.scope.launch {
             app.rulesFlow.collect {
                 // A browser may have just been allowed, and old site names may be out of date.
                 domains.clear()
-                runCatching { activeNotifications }.getOrNull()?.forEach(::readDomain)
+                runCatching { activeNotifications }.getOrNull()?.forEach { runCatching { readDomain(it) } }
                 soon()
             }
         }
@@ -56,7 +67,8 @@ class MediaListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         release()
-        requestRebind(component)
+        KeepAlive.sync(this)
+        if (hasAccess(this)) requestRebind(component)
     }
 
     override fun onDestroy() {
@@ -76,7 +88,7 @@ class MediaListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (readDomain(sbn)) soon()
+        if (runCatching { readDomain(sbn) }.getOrDefault(false)) soon()
     }
 
     private fun readDomain(sbn: StatusBarNotification): Boolean {
@@ -123,7 +135,11 @@ class MediaListener : NotificationListenerService() {
         val wake = run(watched.values.mapNotNull { w -> runCatching { snapshot(w, now) }.getOrNull() }, now)
         app.live.value = Live(connected = true, now = tracker.nowPlaying)
         handler.removeCallbacks(evaluate)
-        if (wake != null) handler.postDelayed(evaluate, wake)
+        if (wake != null) {
+            // With the screen off the phone may fall asleep before a pause is reported.
+            if (wake <= SHORT_WAKE_MS) wakeLock.acquire(wake + SEND_MS)
+            handler.postDelayed(evaluate, wake)
+        }
     }
 
     private fun run(sessions: List<Session>, now: Long): Long? {
@@ -142,7 +158,11 @@ class MediaListener : NotificationListenerService() {
                     settings.update { it.copy(seen = it.seen + action.track.pkg) }
                     app.sender.post(action)
                 }
-                else -> app.sender.post(action)
+                is Action.Listen -> {
+                    app.store.counted.update { tracker.counted }
+                    app.sender.post(action)
+                }
+                is Action.Clear -> app.sender.post(action)
             }
         }
         return result.wakeInMs
@@ -188,11 +208,14 @@ class MediaListener : NotificationListenerService() {
             remote = c.playbackInfo.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE,
             mediaId = mediaId,
             domain = domains[c.sessionToken],
+            changedAt = state?.lastPositionUpdateTime?.takeIf { it > 0 },
         )
     }
 
     companion object {
         private const val LEFTOVER_MS = 10_000L
+        private const val SHORT_WAKE_MS = 5_000L
+        private const val SEND_MS = 10_000L
 
         fun component(context: Context) = ComponentName(context, MediaListener::class.java)
 

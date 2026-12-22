@@ -12,12 +12,17 @@ import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** A foreground service with nothing to do but keep the system from freezing or killing the listener. */
 class KeepAlive : Service() {
     private var job: Job? = null
+    private var watch: Job? = null
 
     override fun onBind(intent: Intent?) = null
 
@@ -27,6 +32,24 @@ class KeepAlive : Service() {
             startForeground(Notices.KEEP_ALIVE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(Notices.KEEP_ALIVE_ID, n)
+        }
+        if (!wanted(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        running = this
+        if (watch == null) {
+            // Some phones restart this service after killing the app but forget about the listener.
+            watch = app.scope.launch {
+                app.live.map { it.connected }.distinctUntilChanged().collectLatest { connected ->
+                    var pause = 10_000L
+                    while (!connected) {
+                        delay(pause)
+                        Rebind.ifNeeded(this@KeepAlive)
+                        pause = (pause * 2).coerceAtMost(15 * 60_000L)
+                    }
+                }
+            }
         }
         if (job == null) {
             job = app.scope.launch {
@@ -41,10 +64,14 @@ class KeepAlive : Service() {
 
     override fun onDestroy() {
         job?.cancel()
+        watch?.cancel()
+        if (running === this) running = null
         super.onDestroy()
     }
 
     companion object {
+        private var running: KeepAlive? = null
+
         private val aggressive = setOf(
             "xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "realme", "oneplus", "vivo", "iqoo",
             "tecno", "infinix", "itel", "meizu", "asus", "lenovo", "nothing",
@@ -64,13 +91,14 @@ class KeepAlive : Service() {
         }
 
         fun sync(context: Context) {
-            val intent = Intent(context, KeepAlive::class.java)
             if (!wanted(context)) {
-                context.stopService(intent)
+                // A service still being started stops itself: stopping it from outside would crash the app.
+                running?.stopSelf()
                 return
             }
+            if (running != null) return
             try {
-                context.startForegroundService(intent)
+                context.startForegroundService(Intent(context, KeepAlive::class.java))
             } catch (e: IllegalStateException) {
                 // Android 12+ may refuse a start from the background; the next start comes with the screen or a reboot.
                 Log.w("SpoTEEZ", "keep-alive service was not allowed to start", e)
@@ -96,7 +124,11 @@ object Rebind {
         val component = MediaListener.component(app)
         NotificationListenerService.requestRebind(component)
         Handler(Looper.getMainLooper()).postDelayed({
-            if (!app.live.value.connected) {
+            if (!app.live.value.connected && Build.VERSION.SDK_INT >= 34) {
+                NotificationListenerService.requestUnbind(component)
+                NotificationListenerService.requestRebind(component)
+            } else if (!app.live.value.connected) {
+                // Keep these two together: Android 15+ drops the access of a component it finds disabled.
                 val pm = app.packageManager
                 pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
                 pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)

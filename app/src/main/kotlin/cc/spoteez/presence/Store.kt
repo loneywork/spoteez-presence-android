@@ -88,6 +88,9 @@ class Store(context: Context) {
         kotlinx.serialization.builtins.ListSerializer(QueuedListen.serializer()),
         emptyList(),
     )
+    val counted = Saved(
+        File(dir, "counted.json"), kotlinx.serialization.builtins.ListSerializer(Counted.serializer()), emptyList(),
+    )
     val delivered = Saved(
         File(dir, "status.json"), kotlinx.serialization.builtins.ListSerializer(Delivered.serializer()), emptyList(),
     )

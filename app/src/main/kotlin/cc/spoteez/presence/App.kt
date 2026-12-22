@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,7 @@ class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     lateinit var store: Store
     lateinit var sender: Sender
+    lateinit var tracker: Tracker
     val live = MutableStateFlow(Live())
     val browsers = MutableStateFlow(Apps.browsers)
 
@@ -31,6 +33,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
+        tracker = Tracker(store.counted.value)
         sender = Sender(
             { store.settings.value.token }, { rules }, store.queue, store.delivered,
             UrlHttp(BuildConfig.API_URL), scope, Dispatchers.IO,
@@ -40,13 +43,18 @@ class App : Application() {
         sender.start()
         scope.launch { rulesFlow.collect { sender.retry() } }
         Notices.createChannels(this)
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
-            object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    scope.launch { sender.retry() }
-                }
-            },
-        )
+        try {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        scope.launch { sender.retry() }
+                    }
+                },
+            )
+        } catch (e: SecurityException) {
+            // A known Android 11 bug; the sender's own retries cover for it.
+            Log.w("SpoTEEZ", "no network callback", e)
+        }
     }
 
     /** Any app that opens web links; new ones may have been installed since the last look. */
