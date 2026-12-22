@@ -30,7 +30,7 @@ class KeepAlive : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val n = Notices.keepAlive(this, app.live.value, app.store.settings.value.paused)
+        val n = Notices.keepAlive(this, app.live.value, app.store.settings.value.paused, app.sender.problem.value)
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(Notices.KEEP_ALIVE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -58,9 +58,9 @@ class KeepAlive : Service() {
         }
         if (job == null) {
             job = app.scope.launch {
-                combine(app.live, app.store.settings.flow) { live, s -> live to s.paused }.collect { (live, paused) ->
+                combine(app.live, app.store.settings.flow, app.sender.problem, ::Triple).collect { (live, s, problems) ->
                     getSystemService(android.app.NotificationManager::class.java)
-                        .notify(Notices.KEEP_ALIVE_ID, Notices.keepAlive(this@KeepAlive, live, paused))
+                        .notify(Notices.KEEP_ALIVE_ID, Notices.keepAlive(this@KeepAlive, live, s.paused, problems))
                 }
             }
         }

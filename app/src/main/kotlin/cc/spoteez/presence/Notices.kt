@@ -58,12 +58,14 @@ object Notices {
     fun cancelAsk(context: Context, pkg: String) =
         context.getSystemService(NotificationManager::class.java).cancel(pkg, ASK_ID)
 
-    fun keepAlive(context: Context, live: Live, paused: Boolean): Notification {
+    fun keepAlive(context: Context, live: Live, paused: Boolean, problems: Set<Problem>): Notification {
         val now = live.now
-        val title = when {
-            paused -> context.getString(R.string.paused)
-            now != null -> now.title
-            else -> context.getString(R.string.waiting)
+        val (title, text) = when {
+            Problem.BAD_TOKEN in problems -> R.string.stopped to context.getString(R.string.stopped_token)
+            paused -> R.string.paused to null
+            now == null -> R.string.nothing to null
+            Problem.OFFLINE in problems || Problem.SERVER in problems -> R.string.waiting_net to describe(now)
+            else -> R.string.sending to describe(now)
         }
         val toggle = PendingIntent.getBroadcast(
             context, 0, Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.PAUSE).putExtra("paused", !paused),
@@ -71,19 +73,22 @@ object Notices {
         )
         return Notification.Builder(context, STATUS)
             .setSmallIcon(R.drawable.ic_teez)
-            .setContentTitle(title)
-            .setContentText(now?.artist?.takeIf { !paused && it != now.videoSource })
+            .setContentTitle(context.getString(title))
+            .setContentText(text)
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(
-                Notification.Action.Builder(
-                    null as Icon?, context.getString(if (paused) R.string.resume else R.string.pause), toggle,
-                ).build(),
-            )
+            .apply {
+                if (Problem.BAD_TOKEN !in problems) {
+                    val label = context.getString(if (paused) R.string.resume else R.string.pause)
+                    addAction(Notification.Action.Builder(null as Icon?, label, toggle).build())
+                }
+            }
             .build()
     }
+
+    private fun describe(t: Track) = if (t.artist == t.videoSource) t.title else "${t.title} — ${t.artist}"
 
     private fun openApp(context: Context) = PendingIntent.getActivity(
         context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),

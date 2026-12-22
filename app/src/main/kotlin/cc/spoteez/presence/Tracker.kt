@@ -37,6 +37,10 @@ data class Track(
     val durationMs: Long? = null,
 )
 
+data class Silent(val pkg: String, val why: Why) {
+    enum class Why { NOT_CHOSEN, OFF, SITE, CAST }
+}
+
 sealed interface Action {
     data class NowPlaying(val track: Track, val positionMs: Long?) : Action
     data class Clear(val track: Track) : Action
@@ -342,6 +346,19 @@ class Tracker(counted: List<Counted> = emptyList()) {
 
         private fun clean(s: String?) = s?.replace(spaces, " ")?.trim()?.take(256)
             ?.let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }?.trim()?.ifEmpty { null }
+
+        /** Something is on, but the bot will not hear about it. */
+        fun silent(sessions: List<Session>, rules: Rules): Silent? {
+            val s = sessions.firstOrNull { it.play == Play.PLAYING && !it.title.isNullOrBlank() } ?: return null
+            if (s.ad || resolve(s, rules) != null) return null
+            val why = when (rules.mode(s.pkg)) {
+                null -> Silent.Why.NOT_CHOSEN
+                AppMode.OFF -> Silent.Why.OFF
+                AppMode.BROWSER -> if (s.remote) Silent.Why.CAST else Silent.Why.SITE
+                else -> if (s.remote) Silent.Why.CAST else return null
+            }
+            return Silent(s.pkg, why)
+        }
 
         fun resolve(s: Session, rules: Rules): Track? {
             if (s.ad || s.remote) return null

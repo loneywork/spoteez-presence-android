@@ -1,9 +1,10 @@
 package cc.spoteez.presence
 
-import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -63,25 +65,24 @@ private fun Root() {
         Rebind.ifNeeded(context)
         app.sender.retry()
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        notices = granted
-    }
-    val ready = settings.token != null && access
-    LaunchedEffect(ready) {
-        if (ready && !settings.askedForNotices) {
-            app.store.settings.update { it.copy(askedForNotices = true) }
-            if (!notices && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notices = it }
+    val openNoticeSettings = {
+        context.open(
+            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+        )
+        Unit
     }
 
     when {
         settings.token == null -> ConnectScreen()
         replacing -> {
             BackHandler { replacing = false }
-            ConnectScreen(onDone = { replacing = false })
+            ConnectScreen(replacing = true, onDone = { replacing = false })
         }
         !access -> AccessScreen(
-            showHelp = askedForAccess,
+            fromFile = remember { context.installedFromFile() },
+            tried = askedForAccess,
             onOpen = {
                 askedForAccess = true
                 context.openListenerSettings()
@@ -95,16 +96,23 @@ private fun Root() {
         else -> HomeScreen(
             canNotify = notices,
             onAllowNotices = {
-                context.open(
-                    Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
-                )
+                val asked = context.checkSelfPermission(NOTICES) == PackageManager.PERMISSION_GRANTED
+                if (Build.VERSION.SDK_INT >= 33 && !asked) permission.launch(NOTICES) else openNoticeSettings()
             },
+            onNoticeSettings = openNoticeSettings,
+            onListenerSettings = context::openListenerSettings,
             onReplaceToken = { replacing = true },
             onAdd = { adding = true },
         )
     }
 }
+
+private const val NOTICES = "android.permission.POST_NOTIFICATIONS"
+
+/** Android 13+ first refuses the notification access to apps installed from a file. */
+private fun Context.installedFromFile(): Boolean = Build.VERSION.SDK_INT >= 33 &&
+    packageManager.getInstallSourceInfo(packageName).packageSource in
+    setOf(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE, PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE)
 
 private fun canNotify(context: Context) = Notices.allowed(context)
 

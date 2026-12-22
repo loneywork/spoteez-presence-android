@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** What the listener sees right now, for the screen and the ongoing notification. */
-data class Live(val connected: Boolean = false, val now: Track? = null)
+data class Live(val connected: Boolean = false, val now: Track? = null, val silent: Silent? = null)
 
 class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -66,6 +66,11 @@ class App : Application() {
 
     fun setMode(pkg: String, mode: AppMode) = store.settings.update {
         it.copy(modes = it.modes + (pkg to mode), asked = it.asked + pkg, seen = it.seen + pkg)
+    }
+
+    /** Back to how it was before the person chose anything. */
+    fun forget(pkg: String) = store.settings.update {
+        it.copy(modes = it.modes - pkg, asked = it.asked - pkg, seen = it.seen - pkg)
     }
 
     /** Unsent history belongs to a person, so it survives a new token but not a new account. */

@@ -563,4 +563,16 @@ class TrackerTest {
         set(); run(5_000)
         assertEquals(6, take().count { it is Action.Listen })
     }
+
+    @Test fun theScreenKnowsWhyNothingIsSent() {
+        val vlc = Session("vlc", "org.videolan.vlc", "movie", null, play = Play.PLAYING)
+        rules = Rules(modes = mapOf(CHROME to AppMode.BROWSER, SPOTIFY to AppMode.OFF))
+        fun why(s: Session) = Tracker.silent(listOf(s), rules)?.why
+        assertEquals(Silent.Why.NOT_CHOSEN, why(vlc))
+        assertEquals(Silent.Why.OFF, why(song()))
+        assertEquals(Silent.Why.SITE, why(Session("c", CHROME, "x", "y", play = Play.PLAYING, domain = "example.com")))
+        assertEquals(Silent.Why.CAST, why(video().copy(remote = true)))
+        assertNull(why(video()))
+        assertNull(why(vlc.copy(play = Play.PAUSED)))
+    }
 }

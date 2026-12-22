@@ -166,8 +166,10 @@ class MediaListener : NotificationListenerService() {
     private fun evaluate() {
         soon = false
         val now = SystemClock.elapsedRealtime()
-        val wake = run(watched.values.mapNotNull { w -> runCatching { snapshot(w, now) }.getOrNull() }, now)
-        app.live.value = Live(connected = true, now = tracker.nowPlaying)
+        val sessions = watched.values.mapNotNull { w -> runCatching { snapshot(w, now) }.getOrNull() }
+        val wake = run(sessions, now)
+        val playing = tracker.nowPlaying
+        app.live.value = Live(true, playing, if (playing == null) Tracker.silent(sessions, app.rules) else null)
         // With the screen off the phone may fall asleep before a pause is reported.
         if (wake != null && wake <= SHORT_WAKE_MS) wakeLock.acquire(wake + SEND_MS)
         // The look itself may have changed the settings, and then the next one is already on its way.

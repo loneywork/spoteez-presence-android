@@ -1,5 +1,6 @@
 package cc.spoteez.presence
 
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
@@ -16,11 +17,13 @@ class PauseTile : TileService() {
     private fun show() {
         val tile = qsTile ?: return
         val s = app.store.settings.value
-        tile.state = when {
-            s.token == null -> Tile.STATE_UNAVAILABLE
-            s.paused -> Tile.STATE_INACTIVE
-            else -> Tile.STATE_ACTIVE
+        val (state, text) = when {
+            s.token == null || !MediaListener.hasAccess(this) -> Tile.STATE_UNAVAILABLE to R.string.tile_setup
+            s.paused -> Tile.STATE_INACTIVE to R.string.paused
+            else -> Tile.STATE_ACTIVE to R.string.tile_on
         }
+        tile.state = state
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = getString(text)
         tile.updateTile()
     }
 }

@@ -5,9 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,20 +20,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,13 +48,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -71,8 +79,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -80,6 +92,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -88,11 +101,11 @@ import kotlinx.coroutines.withContext
 
 private val light = lightColorScheme(
     primary = Color(0xFF1C1C1B), onPrimary = Color.White,
-    secondary = Color(0xFF058A3B), secondaryContainer = Color(0xFFE5F6EB), onSecondaryContainer = Color(0xFF04592A),
+    secondary = Color(0xFF047F36), secondaryContainer = Color(0xFFE5F6EB), onSecondaryContainer = Color(0xFF04592A),
     background = Color(0xFFFBFBFA), onBackground = Color(0xFF1C1C1B),
     surface = Color(0xFFFBFBFA), onSurface = Color(0xFF1C1C1B), onSurfaceVariant = Color(0xFF6A6966),
     surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFF3F2EF),
-    outline = Color(0xFFA8A7A3), outlineVariant = Color(0xFFEAE9E5),
+    outline = Color(0xFF858480), outlineVariant = Color(0xFFEAE9E5),
     tertiaryContainer = Color(0xFFFBF3DB), onTertiaryContainer = Color(0xFF6E4A00), error = Color(0xFFB4322F),
 )
 
@@ -106,9 +119,13 @@ private val dark = darkColorScheme(
     tertiaryContainer = Color(0xFF332A17), onTertiaryContainer = Color(0xFFE2B65C), error = Color(0xFFF08A85),
 )
 
+private val type = Typography().run {
+    copy(bodyLarge = bodyLarge.copy(letterSpacing = 0.sp), bodyMedium = bodyMedium.copy(letterSpacing = 0.sp))
+}
+
 @Composable
 fun PresenceTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light, typography = type) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box {
                 content()
@@ -122,17 +139,32 @@ fun PresenceTheme(content: @Composable () -> Unit) =
     }
 
 private const val BOT = "https://t.me/SpoTEEZbot"
+private const val CHANNEL = "https://t.me/spoteezy"
+private val card = RoundedCornerShape(12.dp)
+private val wide = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+private const val FIRST_APPS = 5
+
+private fun Context.web(url: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+/** Phones get the full width, tablets a readable column in the middle. */
+@Composable
+private fun Centered(title: String, content: @Composable (Modifier) -> Unit) =
+    Box(Modifier.fillMaxSize().semantics { paneTitle = title }, contentAlignment = Alignment.TopCenter) {
+        content(Modifier.widthIn(max = 600.dp).fillMaxWidth().fillMaxHeight())
+    }
 
 @Composable
-private fun Page(content: @Composable () -> Unit) = Column(
-    Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-) { content() }
+private fun Page(title: String, content: @Composable () -> Unit) = Centered(title) {
+    Column(
+        it.imePadding().verticalScroll(rememberScrollState()).padding(pagePadding()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) { content() }
+}
 
 /** Lists scroll under the system bars instead of being cut off by them. */
 @Composable
 private fun pagePadding(): PaddingValues {
-    val bars = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal).asPaddingValues()
+    val bars = WindowInsets.safeDrawing.asPaddingValues()
     val direction = LocalLayoutDirection.current
     return PaddingValues(
         start = bars.calculateStartPadding(direction) + 24.dp, end = bars.calculateEndPadding(direction) + 24.dp,
@@ -156,18 +188,29 @@ private fun Muted(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun Notice(
-    text: String, action: String? = null, second: String? = null, onSecond: () -> Unit = {}, onAction: () -> Unit = {},
-) = Column(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(14.dp),
+private fun Lines(texts: List<String>, numbered: Boolean = false) = Column {
+    texts.forEachIndexed { i, text ->
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (numbered) Text("${i + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text)
+        }
+    }
+}
+
+private class Choice(val label: Int, val onClick: () -> Unit)
+
+@Composable
+private fun Notice(text: String, vararg choices: Choice) = Column(
+    Modifier.fillMaxWidth().clip(card).background(MaterialTheme.colorScheme.tertiaryContainer)
+        .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (choices.isEmpty()) 14.dp else 4.dp),
 ) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
-    if (action != null) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            listOfNotNull(action to onAction, second?.let { it to onSecond }).forEach { (label, click) ->
-                TextButton(click, contentPadding = PaddingValues(0.dp)) {
-                    Text(label, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.SemiBold)
-                }
+    val color = MaterialTheme.colorScheme.onTertiaryContainer
+    Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = color)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        choices.forEach {
+            TextButton(it.onClick, contentPadding = PaddingValues(0.dp)) {
+                Text(stringResource(it.label), color = color, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -177,20 +220,22 @@ private fun Context.clipboardText(): String =
     getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
 
 @Composable
-fun ConnectScreen(onDone: () -> Unit = {}) {
+fun ConnectScreen(replacing: Boolean = false, onDone: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.app
     val scope = rememberCoroutineScope()
     var token by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var beenToBot by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
 
     fun connect(text: String) {
         if (busy) return
+        error = null
         // People paste the bot's whole message.
         val value = Regex("stu_[A-Za-z0-9_-]+").find(text)?.value
         if (value == null) {
-            error = R.string.error_token
+            error = if (text.isBlank()) R.string.error_empty else R.string.error_not_token
             return
         }
         busy = true
@@ -203,30 +248,42 @@ fun ConnectScreen(onDone: () -> Unit = {}) {
                     onDone()
                 }
                 reply.code == 401 -> error = R.string.error_token
-                else -> error = R.string.error_network
+                reply.code == 0 -> error = R.string.error_network
+                else -> error = R.string.error_server
             }
         }
     }
 
-    Page {
+    val title = stringResource(if (replacing) R.string.replace_title else R.string.connect_title)
+    Page(title) {
         Brand()
-        Title(stringResource(R.string.connect_title))
-        Muted(stringResource(R.string.connect_text))
-        Column {
-            listOf(R.string.connect_step1, R.string.connect_step2, R.string.connect_step3).forEachIndexed { i, step ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("${i + 1}", color = MaterialTheme.colorScheme.outline)
-                    Text(stringResource(step))
-                }
-            }
+        Title(title)
+        if (!replacing) Muted(stringResource(R.string.connect_text))
+        Lines(listOf(R.string.connect_step1, R.string.connect_step2, R.string.connect_step3).map { stringResource(it) }, numbered = true)
+        Muted(stringResource(R.string.connect_reuse))
+
+        val getToken = {
+            beenToBot = true
+            context.web("$BOT?start=token")
+            Unit
         }
-        OutlinedButton({ context.open(Intent(Intent.ACTION_VIEW, Uri.parse(BOT))) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.open_bot))
+        val paste = { connect(context.clipboardText()) }
+        val getLabel = stringResource(R.string.get_token)
+        val pasteLabel = stringResource(if (busy) R.string.connecting else R.string.paste_and_connect)
+        // The dark button is always the next thing to do.
+        if (beenToBot) {
+            Button(paste, wide, enabled = !busy) { Text(pasteLabel) }
+        } else {
+            Button(getToken, wide) { Text(getLabel) }
         }
-        Button({ connect(context.clipboardText()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
-            Text(stringResource(if (busy) R.string.connecting else R.string.paste_and_connect))
+        if (!beenToBot) OutlinedButton(paste, wide, enabled = !busy, border = edge()) { Text(pasteLabel) }
+        error?.let {
+            Text(
+                stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+            )
         }
+        if (beenToBot) OutlinedButton(getToken, wide, border = edge()) { Text(getLabel) }
         OutlinedTextField(
             token,
             {
@@ -238,30 +295,33 @@ fun ConnectScreen(onDone: () -> Unit = {}) {
             Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.token_by_hand)) },
             singleLine = true,
-            isError = error != null,
-            supportingText = { Text(stringResource(error ?: R.string.connect_reuse)) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { connect(token) }),
         )
+        if (replacing) TextButton(onDone, wide) { Text(stringResource(R.string.cancel)) }
     }
 }
 
 @Composable
-fun AccessScreen(showHelp: Boolean, onOpen: () -> Unit, onAppInfo: () -> Unit) = Page {
-    Brand()
-    Title(stringResource(R.string.access_title))
-    Muted(stringResource(R.string.access_text))
-    Column {
-        listOf(R.string.access_reads, R.string.access_browser, R.string.access_never).forEach {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(stringResource(it), Modifier.padding(vertical = 12.dp))
+private fun edge() = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+
+@Composable
+fun AccessScreen(fromFile: Boolean, tried: Boolean, onOpen: () -> Unit, onAppInfo: () -> Unit) {
+    val title = stringResource(R.string.access_title)
+    Page(title) {
+        Brand()
+        Title(title)
+        Muted(stringResource(R.string.access_text))
+        Lines(listOf(R.string.access_reads, R.string.access_browser).map { stringResource(it) })
+        if (fromFile || (tried && Build.VERSION.SDK_INT >= 33)) {
+            Text(stringResource(if (fromFile) R.string.file_title else R.string.restricted_title), fontWeight = FontWeight.SemiBold)
+            Lines(listOf(R.string.file_step1, R.string.file_step2, R.string.file_step3, R.string.file_step4).map { stringResource(it) }, numbered = true)
+            Button(onOpen, wide) { Text(stringResource(R.string.open_settings)) }
+            OutlinedButton(onAppInfo, wide, border = edge()) { Text(stringResource(R.string.open_app_info)) }
+        } else {
+            Button(onOpen, wide) { Text(stringResource(R.string.open_settings)) }
         }
-    }
-    Button(onOpen, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.open_settings)) }
-    if (showHelp) {
-        Text(stringResource(R.string.restricted_title), fontWeight = FontWeight.SemiBold)
-        Notice(stringResource(R.string.restricted_text), stringResource(R.string.open_app_info), onAction = onAppInfo)
     }
 }
 
@@ -285,14 +345,18 @@ private fun appRows(packages: Set<String>?): List<AppRow>? {
 }
 
 @Composable
-fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onReplaceToken: () -> Unit, onAdd: () -> Unit) {
+fun HomeScreen(
+    canNotify: Boolean, onAllowNotices: () -> Unit, onNoticeSettings: () -> Unit, onListenerSettings: () -> Unit,
+    onReplaceToken: () -> Unit, onAdd: () -> Unit,
+) {
     val context = LocalContext.current
     val app = context.app
     val settings by app.store.settings.flow.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
     val problems by app.sender.problem.collectAsStateWithLifecycle()
-    var leaving by rememberSaveable { mutableStateOf(false) }
     val browsers by app.browsers.collectAsStateWithLifecycle()
+    var leaving by rememberSaveable { mutableStateOf(false) }
+    var all by rememberSaveable { mutableStateOf(false) }
     val rules = settings.rules(browsers)
     val shown = remember(settings.seen, settings.modes) { Apps.known - Apps.browsers + settings.seen + settings.modes.keys }
     val rows = appRows(shown).orEmpty()
@@ -302,75 +366,89 @@ fun HomeScreen(canNotify: Boolean, onAllowNotices: () -> Unit, onReplaceToken: (
         Notices.cancelAsk(context, pkg)
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = pagePadding(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item { Brand() }
-        items(problems.sorted()) { p ->
-            when (p) {
-                Problem.OFFLINE -> Notice(stringResource(R.string.problem_offline))
-                Problem.SERVER -> Notice(stringResource(R.string.problem_server))
-                Problem.BAD_TOKEN -> Notice(stringResource(R.string.problem_token), stringResource(R.string.replace_token), onAction = onReplaceToken)
-                Problem.LASTFM -> Notice(stringResource(R.string.problem_lastfm), stringResource(R.string.open_bot)) {
-                    context.open(Intent(Intent.ACTION_VIEW, Uri.parse(BOT)))
-                }
-                Problem.SUBSCRIBE -> Notice(stringResource(R.string.problem_subscribe), "@spoteezy") {
-                    context.open(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/spoteezy")))
+    Centered(stringResource(R.string.app_name)) { column ->
+        LazyColumn(column, contentPadding = pagePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { Brand() }
+            items(problems.sorted()) { p ->
+                when (p) {
+                    Problem.OFFLINE -> Notice(stringResource(R.string.problem_offline))
+                    Problem.SERVER -> Notice(stringResource(R.string.problem_server))
+                    Problem.BAD_TOKEN -> Notice(stringResource(R.string.problem_token), Choice(R.string.replace_token, onReplaceToken))
+                    Problem.LASTFM -> Notice(stringResource(R.string.problem_lastfm), Choice(R.string.open_bot) { context.web(BOT) })
+                    Problem.SUBSCRIBE -> Notice(stringResource(R.string.problem_subscribe), Choice(R.string.open_channel) { context.web(CHANNEL) })
                 }
             }
-        }
-        item { NowCard(live, settings.paused) }
-        item { SwitchRow(R.string.pause, R.string.pause_sub, settings.paused, app::setPaused) }
+            item { NowCard(live, settings.paused, problems, app::setPaused, onListenerSettings) }
 
-        val (new, known) = rows.partition { rules.mode(it.pkg) == null }
-        items(new, key = { it.pkg }) { row ->
-            NewAppCard(row, Apps.choices(row.pkg, browsers)) { choose(row.pkg, it) }
-        }
-        item { Section(R.string.apps, R.string.apps_sub) }
-        items(known, key = { it.pkg }) { row ->
-            AppItem(row, rules.mode(row.pkg), Apps.choices(row.pkg, browsers)) { choose(row.pkg, it) }
-        }
-        item {
-            OutlinedButton(onAdd, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.add_app)) }
-        }
+            val (new, known) = rows.partition { rules.mode(it.pkg) == null }
+            items(new, key = { it.pkg }) { row ->
+                NewAppCard(row, Apps.choices(row.pkg, browsers)) { choose(row.pkg, it) }
+            }
+            if (!canNotify && !settings.askedForNotices) {
+                item {
+                    fun answered() = app.store.settings.update { it.copy(askedForNotices = true) }
+                    Notice(
+                        stringResource(R.string.notices_text),
+                        Choice(R.string.allow) {
+                            answered()
+                            onAllowNotices()
+                        },
+                        Choice(R.string.not_now) { answered() },
+                    )
+                }
+            }
+            val vendor = Vendor.current
+            if (vendor != null && !settings.sleepHintDone && settings.seen.isNotEmpty()) {
+                item {
+                    Notice(
+                        stringResource(vendor.hint),
+                        Choice(R.string.open_settings) { vendor.openSettings(context) },
+                        Choice(R.string.done) { app.store.settings.update { it.copy(sleepHintDone = true) } },
+                    )
+                }
+            }
 
-        item { Section(R.string.settings) }
-        val vendor = Vendor.current
-        if (vendor != null && !settings.sleepHintDone) {
+            item { Section(R.string.apps, R.string.apps_sub) }
+            val ordered = known.sortedBy { rules.mode(it.pkg) == AppMode.OFF }
+            items(if (all) ordered else ordered.take(FIRST_APPS), key = { it.pkg }) { row ->
+                AppItem(
+                    row, rules.mode(row.pkg), Apps.choices(row.pkg, browsers),
+                    onReset = if (row.pkg in settings.modes) ({ app.forget(row.pkg) }) else null,
+                ) { choose(row.pkg, it) }
+            }
+            if (!all && ordered.size > FIRST_APPS) {
+                item { TextButton({ all = true }, wide) { Text(stringResource(R.string.show_all, ordered.size)) } }
+            }
+            item { OutlinedButton(onAdd, wide, border = edge()) { Text(stringResource(R.string.add_app)) } }
+
+            item { Section(R.string.settings) }
             item {
-                Notice(stringResource(vendor.hint), stringResource(R.string.open_settings), stringResource(R.string.done), {
-                    app.store.settings.update { it.copy(sleepHintDone = true) }
-                }) { vendor.openSettings(context) }
+                SwitchRow(R.string.music_history, R.string.music_history_sub, settings.musicHistory) { on ->
+                    app.store.settings.update { it.copy(musicHistory = on) }
+                }
             }
-        }
-        item {
-            SwitchRow(R.string.music_history, R.string.music_history_sub, settings.musicHistory) { on ->
-                app.store.settings.update { it.copy(musicHistory = on) }
+            item {
+                SwitchRow(R.string.keep_alive, R.string.keep_alive_sub, settings.keepAlive) { on ->
+                    app.store.settings.update { it.copy(keepAlive = on) }
+                }
             }
-        }
-        item {
-            SwitchRow(R.string.keep_alive, R.string.keep_alive_sub, settings.keepAlive) { on ->
-                app.store.settings.update { it.copy(keepAlive = on) }
+            if (!canNotify && settings.askedForNotices) {
+                item { ActionRow(stringResource(R.string.notices_off), stringResource(R.string.notices_off_sub), onNoticeSettings) }
             }
-        }
-        if (!canNotify) item { SwitchRow(R.string.allow_notices, R.string.allow_notices_sub, false) { onAllowNotices() } }
-        item {
-            TextButton({ leaving = true }) { Text(stringResource(R.string.disconnect), color = MaterialTheme.colorScheme.error) }
+            item { ActionRow(stringResource(R.string.disconnect), null, { leaving = true }, MaterialTheme.colorScheme.error) }
         }
     }
 
     if (leaving) {
         AlertDialog(
             onDismissRequest = { leaving = false },
-            title = { Text(stringResource(R.string.disconnect)) },
+            title = { Text(stringResource(R.string.disconnect_title)) },
             text = { Text(stringResource(R.string.disconnect_text)) },
             confirmButton = {
                 TextButton({
                     leaving = false
                     app.disconnect()
-                }) { Text(stringResource(R.string.disconnect), color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.disconnect_yes), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton({ leaving = false }) { Text(stringResource(R.string.cancel)) } },
         )
@@ -387,31 +465,49 @@ private fun Section(title: Int, sub: Int? = null) = Column(Modifier.padding(top 
 }
 
 @Composable
-private fun NowCard(live: Live, paused: Boolean) {
+private fun NowCard(live: Live, paused: Boolean, problems: Set<Problem>, onPause: (Boolean) -> Unit, onListenerSettings: () -> Unit) {
     val context = LocalContext.current
     val now = live.now
+    val silent = live.silent
+    val stopped = Problem.BAD_TOKEN in problems
+    val delayed = Problem.OFFLINE in problems || Problem.SERVER in problems
+    fun label(pkg: String) = context.appLabel(pkg)
+    val (title, sub) = when {
+        stopped -> stringResource(R.string.stopped) to null
+        paused -> stringResource(R.string.paused) to stringResource(R.string.paused_sub)
+        !live.connected -> stringResource(R.string.connecting_android) to stringResource(R.string.not_connected)
+        now != null -> now.title to now.artist.takeIf { it != now.videoSource }
+        silent == null -> stringResource(R.string.nothing) to stringResource(R.string.nothing_sub)
+        else -> stringResource(R.string.not_sending) to when (silent.why) {
+            Silent.Why.NOT_CHOSEN -> stringResource(R.string.why_not_chosen, label(silent.pkg))
+            Silent.Why.OFF -> stringResource(R.string.why_off, label(silent.pkg))
+            Silent.Why.SITE -> stringResource(R.string.why_site, label(silent.pkg))
+            Silent.Why.CAST -> stringResource(R.string.why_cast, label(silent.pkg))
+        }
+    }
+    val sending = now != null && !stopped && !paused && live.connected
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().clip(card).background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, card).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Muted(stringResource(R.string.now))
-        val title = when {
-            paused -> stringResource(R.string.paused)
-            now != null -> now.title
-            else -> stringResource(R.string.nothing)
-        }
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        when {
-            paused -> Muted(stringResource(R.string.pause_sub))
-            !live.connected -> Muted(stringResource(R.string.not_connected))
-            now == null -> Muted(stringResource(R.string.nothing_sub))
-            else -> {
-                if (now.artist != now.videoSource) Muted(now.artist)
-                Text(
-                    stringResource(if (now.videoSource != null) R.string.video_in else R.string.music_in, remember(now.pkg) { context.appLabel(now.pkg) }),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary,
-                )
+        if (sub != null) Muted(sub)
+        if (sending) {
+            Text(
+                stringResource(if (now.videoSource != null) R.string.video_in else R.string.music_in, label(now.pkg)) +
+                    if (delayed) " · " + stringResource(R.string.waiting_net_short) else "",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (delayed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary,
+            )
+            Muted(stringResource(R.string.who_sees), Modifier.padding(top = 4.dp))
+        }
+        Row(Modifier.padding(top = 8.dp)) {
+            when {
+                stopped -> Unit
+                !live.connected && !paused -> OutlinedButton(onListenerSettings, border = edge()) { Text(stringResource(R.string.open_settings)) }
+                paused -> Button({ onPause(false) }) { Text(stringResource(R.string.resume)) }
+                else -> OutlinedButton({ onPause(true) }, border = edge()) { Text(stringResource(R.string.pause)) }
             }
         }
     }
@@ -427,31 +523,53 @@ private fun SwitchRow(title: Int, sub: Int, on: Boolean, onChange: (Boolean) -> 
         Text(stringResource(title))
         Muted(stringResource(sub))
     }
-    Switch(on, onCheckedChange = null)
+    Switch(on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.secondary))
 }
 
 @Composable
-private fun AppItem(row: AppRow, mode: AppMode?, choices: List<AppMode>, onMode: (AppMode) -> Unit) {
+private fun ActionRow(title: String, sub: String?, onClick: () -> Unit, color: Color = Color.Unspecified) = Column(
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+    verticalArrangement = Arrangement.Center,
+) {
+    Text(title, color = color)
+    if (sub != null) Muted(sub)
+}
+
+@Composable
+private fun AppItem(row: AppRow, mode: AppMode?, choices: List<AppMode>, onReset: (() -> Unit)? = null, onMode: (AppMode) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        val icon = remember(row.pkg) { row.icon?.toBitmap(96, 96)?.asImageBitmap() }
-        if (icon != null) Image(icon, null, Modifier.size(36.dp)) else Spacer(Modifier.size(36.dp))
-        Text(row.label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Box {
-            OutlinedButton({ open = true }) {
-                Text(stringResource(modeName(mode)), color = if (mode == null) MaterialTheme.colorScheme.secondary else Color.Unspecified)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .clickable(onClickLabel = stringResource(R.string.change), role = Role.DropdownList) { open = true },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val icon = remember(row.pkg) { row.icon?.toBitmap(96, 96)?.asImageBitmap() }
+            if (icon != null) Image(icon, null, Modifier.size(36.dp)) else Spacer(Modifier.size(36.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Muted(stringResource(modeName(mode)))
             }
-            DropdownMenu(open, { open = false }) {
-                choices.forEach {
-                    DropdownMenuItem({ Text(stringResource(modeName(it))) }, {
+            Icon(painterResource(R.drawable.ic_expand), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(open, { open = false }) {
+            choices.forEach {
+                DropdownMenuItem(
+                    { Text(stringResource(modeName(it))) },
+                    {
                         open = false
                         onMode(it)
-                    })
-                }
+                    },
+                    Modifier.semantics { selected = it == mode },
+                    leadingIcon = { RadioButton(it == mode, onClick = null) },
+                )
+            }
+            if (onReset != null) {
+                DropdownMenuItem({ Text(stringResource(R.string.reset)) }, {
+                    open = false
+                    onReset()
+                })
             }
         }
     }
@@ -460,26 +578,35 @@ private fun AppItem(row: AppRow, mode: AppMode?, choices: List<AppMode>, onMode:
 /** The same question as in the notification, for those who missed it or turned notifications off. */
 @Composable
 private fun NewAppCard(row: AppRow, choices: List<AppMode>, onMode: (AppMode) -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(16.dp),
+    Modifier.fillMaxWidth().clip(card).background(MaterialTheme.colorScheme.secondaryContainer).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
     val color = MaterialTheme.colorScheme.onSecondaryContainer
     Text(stringResource(R.string.ask_title, row.label), color = color, fontWeight = FontWeight.SemiBold)
-    if (AppMode.BROWSER in choices) {
-        Text(stringResource(R.string.ask_browser_text), style = MaterialTheme.typography.bodyMedium, color = color)
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        choices.forEach { TextButton({ onMode(it) }) { Text(stringResource(answerName(it)), color = color) } }
+    Text(
+        stringResource(if (AppMode.BROWSER in choices) R.string.ask_browser_text else R.string.ask_text),
+        style = MaterialTheme.typography.bodyMedium, color = color,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach {
+            OutlinedButton({ onMode(it) }, border = BorderStroke(1.dp, color)) { Text(stringResource(answerName(it)), color = color) }
+        }
     }
 }
 
-fun answerName(mode: AppMode) = if (mode == AppMode.BROWSER) R.string.send else modeName(mode)
+fun answerName(mode: AppMode) = when (mode) {
+    AppMode.MUSIC -> R.string.as_music
+    AppMode.VIDEO -> R.string.as_video
+    AppMode.BROWSER -> R.string.send
+    AppMode.OFF -> R.string.mode_off
+}
 
 private fun modeName(mode: AppMode?) = when (mode) {
     AppMode.MUSIC -> R.string.mode_music
     AppMode.VIDEO -> R.string.mode_video
     AppMode.BROWSER -> R.string.mode_browser
     AppMode.OFF -> R.string.mode_off
-    null -> R.string.mode_ask
+    null -> R.string.mode_none
 }
 
 @Composable
@@ -489,15 +616,32 @@ fun AddAppScreen(onBack: () -> Unit) {
     val settings by app.store.settings.flow.collectAsStateWithLifecycle()
     val browsers by app.browsers.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    val rows = appRows(null).orEmpty().filter { it.pkg != context.packageName && it.pkg !in Apps.unsupported && it.label.contains(query.trim(), ignoreCase = true) }
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = pagePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { TextButton(onBack, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.back)) } }
-        item { Title(stringResource(R.string.add_app)) }
-        item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.search)) }, singleLine = true)
-        }
-        items(rows, key = { it.pkg }) { row ->
-            AppItem(row, settings.rules(browsers).mode(row.pkg), Apps.choices(row.pkg, browsers)) { app.setMode(row.pkg, it) }
+    val rows = appRows(null)
+    val found = rows?.filter { it.pkg != context.packageName && it.label.contains(query.trim(), ignoreCase = true) }
+    val title = stringResource(R.string.add_app)
+    Centered(title) { column ->
+        LazyColumn(column.imePadding(), contentPadding = pagePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                IconButton(onBack, Modifier.offset(x = (-12).dp)) {
+                    Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back))
+                }
+            }
+            item { Title(title) }
+            item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.search)) }, singleLine = true)
+            }
+            if (found == null) item { Muted(stringResource(R.string.loading_apps)) }
+            if (found?.isEmpty() == true) item { Muted(stringResource(R.string.nothing_found)) }
+            items(found.orEmpty(), key = { it.pkg }) { row ->
+                if (row.pkg in Apps.unsupported) {
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        Text(row.label)
+                        Muted(stringResource(R.string.unsupported))
+                    }
+                } else {
+                    AppItem(row, settings.rules(browsers).mode(row.pkg), Apps.choices(row.pkg, browsers)) { app.setMode(row.pkg, it) }
+                }
+            }
         }
     }
 }

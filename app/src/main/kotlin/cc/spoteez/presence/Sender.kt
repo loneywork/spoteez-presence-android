@@ -84,6 +84,7 @@ class Sender(
             problems.value -= setOf(Problem.BAD_TOKEN, Problem.OFFLINE, Problem.SERVER)
             mark(Problem.SUBSCRIBE, !me.subscribed)
         }
+        if (reply.code == 401 && token == token()) mark(Problem.BAD_TOKEN, true)
         return reply to me
     }
 
